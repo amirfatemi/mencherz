@@ -181,7 +181,7 @@ export function HeroToken({ hero, seat, x, y, r, movable, onClick, onHover }: To
       aria-label={onClick ? `Move the ${look.en}` : undefined}
       pointerEvents={onClick ? undefined : 'none'}
     >
-      <title>{hero.kind === 'archer' ? `${look.fa} · ${look.en} — ${hero.left} squares left` : `${look.fa} · ${look.en}`}</title>
+      <title>{hero.kind === 'archer' ? `${look.fa} · ${look.en} — ${hero.left} squares left` : hero.crowned ? 'شاه دزد · King thief' : `${look.fa} · ${look.en}`}</title>
       {movable && <circle className="hero-ring" r={r * 1.24 + 6} fill="none" stroke="#ffeb3b" strokeWidth={3} />}
       <circle r={r * 1.24 + 2} fill="none" stroke={COLOR_HEX[seat]} strokeWidth={3} />
       <HeroMedal kind={hero.kind} r={r} />
@@ -204,6 +204,12 @@ export function HeroToken({ hero, seat, x, y, r, movable, onClick, onHover }: To
       {hero.vests > 0 && (
         <text x={-r * 0.95} y={-r * 0.8} textAnchor="middle" dominantBaseline="central" fontSize={r * 0.7}>
           🦺
+        </text>
+      )}
+      {/* The king thief, which robbed another thief. */}
+      {hero.crowned && (
+        <text y={-r * 1.3} textAnchor="middle" dominantBaseline="central" fontSize={r * 0.8} pointerEvents="none">
+          👑
         </text>
       )}
     </g>

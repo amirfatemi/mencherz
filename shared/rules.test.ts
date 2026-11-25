@@ -11,6 +11,7 @@ import {
   HOME,
   HOME_FIRST,
   homeCell,
+  homeCellOf,
   HOME_LAST,
   SEATS,
   TAKEOFF,
@@ -75,6 +76,8 @@ import {
   HERO_ROLE,
   HERO_ROLES,
   heroRestLeft,
+  HERO_BOX,
+  KING_THIEF_TIMES,
   THIEF_TIMES,
   type BombEvent,
   type HeroKind,
@@ -321,6 +324,29 @@ describe('captures', () => {
     );
     g.rules.flightCapture = false;
     assert.equal(planMove(g, 0, 0, 3)!.captures.length, 0);
+  });
+
+  test('a bomb on the crossed home square blows the plane out of the air, as a plane there would be knocked out', () => {
+    const g = at(game(), 0, [15]);
+    g.bombs = [{ square: homeCell(2, FLIGHT_CROSSES), owner: 1 }];
+    Object.assign(g, { phase: 'move', dice: 3, movable: [0] });
+    const r = applyMove(g, 0);
+    assert.deepEqual([r.event.flew, r.event.to, r.event.bombed?.byFlight, r.event.bombed?.square], [true, HANGAR, true, homeCell(2, FLIGHT_CROSSES)]);
+    assert.deepEqual([r.state.pieces[0][0], r.state.bombs, r.state.stats[1].points], [HANGAR, [], r.event.bombed!.points]);
+    assert.ok(r.event.bombed!.points > 0, 'the bomb pays its owner');
+    assert.equal(blastAt(r.event), STEP_MS.step * 3 + STEP_MS.fly / 2, 'halfway through the flight');
+    // A vest saves it: it lands and carries on as usual, and the vest is used up.
+    const usual = planMove({ ...g, bombs: [] }, 0, 0, 3)!.to;
+    const vest = structuredClone(g);
+    vest.vested[0][0] = 1;
+    const v = applyMove(vest, 0);
+    assert.deepEqual([v.event.to, v.event.bombed?.saved, v.state.vested[0][0], v.state.bombs], [usual, true, 0, []]);
+    // A bomb elsewhere in the column is out of the flight's way; without flight captures so is this one.
+    const aside = structuredClone(g);
+    aside.bombs = [{ square: homeCell(2, FLIGHT_CROSSES + 1), owner: 1 }];
+    assert.deepEqual([planMove(aside, 0, 0, 3)?.to, planMove(aside, 0, 0, 3)?.bombed], [usual, undefined]);
+    g.rules.flightCapture = false;
+    assert.equal(planMove(g, 0, 0, 3)?.to, usual);
   });
 
   test('own planes stack instead of capturing', () => {
@@ -1361,6 +1387,29 @@ describe('surprise events', () => {
     assert.deepEqual([g.event, where(g)], [null, moved]);
   });
 
+  test("an earthquake keeps a bomb in a home column in one, and can drop a track bomb into anyone's but its owner's", () => {
+    const where = { home: new Set<number>(), track: 0, trackHome: new Set<number>() };
+    for (let i = 0; i < 200; i++) {
+      let g = game([0, 1, 2, 3], { events: true });
+      g.bombs = [{ square: homeCell(1, FLIGHT_CROSSES), owner: null }, { square: 10, owner: 0 }];
+      g.pieces[3] = [GOAL, GOAL, GOAL, GOAL];
+      g.eventAt = g.turnNo + 1;
+      // The third of five events is the earthquake; where things land is up to chance.
+      g = applyRoll(g, 3, (k) => (k === 5 ? 2 : Math.floor(Math.random() * k))).state;
+      assert.equal(g.event?.kind, 'earthquake');
+      const [dragon, mine] = g.bombs.map((b) => homeCellOf(b.square));
+      assert.ok(dragon && dragon.seat !== 3 && g.bombs[0].square !== homeCell(1, FLIGHT_CROSSES), 'still in a home column, of a player still playing, another cell');
+      where.home.add(dragon.seat);
+      if (mine) {
+        assert.ok(mine.seat !== 0 && mine.seat !== 3, "never its owner's, nor a finished player's");
+        where.trackHome.add(mine.seat);
+      } else where.track++;
+    }
+    assert.deepEqual([...where.home].sort(), [0, 1, 2], 'any column');
+    assert.deepEqual([...where.trackHome].sort(), [1, 2]);
+    assert.ok(where.track > 100, 'mostly on the track still');
+  });
+
   test('fog needs something to hide, and hides bombs, boxes and bridges for five rounds, from bots too', () => {
     let g = game([0, 1], { events: true });
     g.eventAt = g.turnNo + 1;
@@ -1666,7 +1715,7 @@ describe('heroes', () => {
     assert.deepEqual([e.event.to, e.event.hero?.ends, e.state.heroes[0]], [22, true, null]);
   });
 
-  test('a hero that leaves the board rests nine rounds before it can come again; the other two can come meanwhile', () => {
+  test('a hero that leaves the board rests fourteen rounds before it can come again; the others can come meanwhile', () => {
     // The frost's lap ends: it rests, the archer and wizard don't.
     const end = withHero('frost', 20);
     end.heroTeams[0] = ['frost', 'archer', 'wizard'];
@@ -1677,10 +1726,11 @@ describe('heroes', () => {
     assert.equal(heroRestLeft(g, 0, 'frost'), HERO_REST_ROUNDS);
     rollFor(g, 6);
     assert.deepEqual(g.movable, [0, 1, 2, 3, LAUNCH + 1, LAUNCH + 2], 'pieces, but not the frost again yet');
-    // Eight rounds on it still rests; after nine it can come.
-    g.turnNo = end.turnNo + 8 * 2;
+    // A round short it still rests; after all of them it can come.
+    assert.equal(HERO_REST_ROUNDS, 14);
+    g.turnNo = end.turnNo + (HERO_REST_ROUNDS - 1) * 2;
     assert.deepEqual([heroRestLeft(g, 0, 'frost'), rollFor(g, 6).movable], [1, [0, 1, 2, 3, LAUNCH + 1, LAUNCH + 2]]);
-    g.turnNo = end.turnNo + 9 * 2;
+    g.turnNo = end.turnNo + HERO_REST_ROUNDS * 2;
     assert.deepEqual([heroRestLeft(g, 0, 'frost'), rollFor(g, 6).movable], [0, [0, 1, 2, 3, LAUNCH, LAUNCH + 1, LAUNCH + 2]]);
     // Knocked out counts as leaving, too.
     const shot = withHero('thief', 30);
@@ -1815,7 +1865,7 @@ describe('heroes', () => {
     assert.deepEqual(applyMove(blue, 1).state.frozen[1], [FROST_TURNS - 1, 0, FROST_TURNS - 1, 0], 'one turn of five gone');
   });
 
-  test('the thief robs each piece there of 1.5 times what knocking it out would pay, with its vest and the bounty; a magic box is always good for it', () => {
+  test('the thief robs each piece there of 1.5 times what knocking it out would pay, with its vest and the bounty; a magic box always gives it points', () => {
     const g = withHero('thief', 30, { bounty: true });
     at(g, 1, [blueAt(33)]);
     g.vested[1][0] = 1;
@@ -1844,10 +1894,65 @@ describe('heroes', () => {
     const box = withHero('thief', 30);
     box.boxes = [{ square: 33, owner: 1 }];
     rollFor(box, 3);
-    const plus = applyMove(structuredClone(box), HERO, () => 0);
-    assert.deepEqual([plus.event.box?.outcome, plus.state.stats[0].points], ['plus', POINTS.boxBonus]);
-    const vest = applyMove(structuredClone(box), HERO, () => 1);
-    assert.deepEqual([vest.event.box?.outcome, vest.state.heroes[0]?.vests, vest.state.phase, vest.state.turn], ['vest', 1, 'roll', 1]);
+    for (const k of [0, 1, 4]) {
+      const r = applyMove(structuredClone(box), HERO, (n) => k % n);
+      assert.deepEqual([r.event.box?.outcome, r.event.box?.hero, r.state.stats[0].points, r.state.boxes], ['plus', 'thief', POINTS.boxBonus, []]);
+    }
+  });
+
+  test('a thief that robs another thief is the king thief: it takes three times what a thief takes from it, and wears a crown', () => {
+    const g = withHero('thief', 30);
+    g.heroes[1] = { kind: 'thief', square: 33, left: 20, kills: 0, vests: 0, frozen: 0 };
+    g.stats[1].points = 200;
+    const r = applyMove(rollFor(g, 3), HERO);
+    const take = Math.round(HERO_KILL * THIEF_TIMES * KING_THIEF_TIMES);
+    assert.equal(KING_THIEF_TIMES, 3);
+    assert.deepEqual(r.event.hero?.stolen, [{ seat: 1, piece: HERO, from: 33, points: take, lost: take, vests: 0, king: false, thief: true }]);
+    assert.deepEqual([r.event.hero?.crowned, r.state.heroes[0]?.crowned, r.state.heroes[1]?.kind], [true, true, 'thief'], 'the robbed thief stays');
+    assert.deepEqual([r.state.stats[0].points, r.state.stats[1].points], [take, 200 - take]);
+    // Any other hero is robbed as usual.
+    const plain = withHero('thief', 30);
+    plain.heroes[1] = { kind: 'archer', square: 33, left: 20, kills: 0, vests: 0, frozen: 0 };
+    const p = applyMove(rollFor(plain, 3), HERO);
+    assert.deepEqual([p.event.hero?.stolen[0].points, p.event.hero?.crowned, p.state.heroes[0]?.crowned], [Math.round(HERO_KILL * THIEF_TIMES), undefined, undefined]);
+  });
+
+  test('a magic box opens for any hero that stops on it: a vest for the guardian to hand out, something good for the engineer, anything for the rest', () => {
+    const boxed = (kind: HeroKind) => {
+      const g = withHero(kind, 30);
+      g.boxes = [{ square: 33, owner: 1 }];
+      return rollFor(g, 3);
+    };
+    // The archer: a bomb takes it off the board and pays the box's owner; a vest it wears; ice locks it.
+    const bomb = applyMove(boxed('archer'), HERO, () => 0);
+    assert.deepEqual([bomb.event.box?.outcome, bomb.event.to, bomb.state.heroes[0], bomb.state.heroRest[0].archer !== undefined], ['bomb', HANGAR, null, true]);
+    assert.deepEqual([bomb.state.stats[1].points, bomb.event.box?.points, bomb.state.boxes], [HERO_KILL, HERO_KILL, []]);
+    const saved = boxed('archer');
+    saved.heroes[0]!.vests = 1;
+    const s = applyMove(saved, HERO, () => 0);
+    assert.deepEqual([s.event.box?.saved, s.state.heroes[0]?.vests, s.state.heroes[0]?.square], [true, 0, 33]);
+    const vest = applyMove(boxed('archer'), HERO, () => 1);
+    assert.deepEqual([vest.event.box?.worn, vest.state.heroes[0]?.vests, vest.state.phase], [true, 1, 'roll']);
+    const ice = applyMove(boxed('archer'), HERO, () => 4);
+    assert.deepEqual([ice.event.box?.outcome, ice.state.heroes[0]?.frozen], ['freeze', ICE_TURNS]);
+    assert.deepEqual(rollFor(ice.state, 3).movable, [], 'frozen for its next turns');
+    // The guardian always finds a vest, and its player puts it on a piece of theirs.
+    for (const k of [0, 3]) {
+      const r = applyMove(boxed('guardian'), HERO, (n) => k % n);
+      assert.deepEqual([r.event.box?.outcome, r.event.box?.worn, r.state.phase, r.state.heroes[0]?.vests], ['vest', undefined, 'vest', 0]);
+      assert.equal(applyVest(r.state, 2).state.vested[0][2], 1);
+    }
+    // With every piece home there's nobody to give it to, so the guardian wears it.
+    const home = boxed('guardian');
+    home.pieces[0] = [GOAL, GOAL, GOAL, GOAL];
+    const worn = applyMove(home, HERO, () => 0);
+    assert.deepEqual([worn.event.box?.worn, worn.state.heroes[0]?.vests, worn.state.phase], [true, 1, 'roll']);
+    // The engineer: points or a vest for a piece, never anything bad.
+    assert.deepEqual(HERO_BOX.engineer, ['plus', 'vest']);
+    assert.deepEqual(applyMove(boxed('engineer'), HERO, () => 0).state.stats[0].points, POINTS.boxBonus);
+    assert.equal(applyMove(boxed('engineer'), HERO, () => 1).state.phase, 'vest');
+    // A preview leaves it closed.
+    assert.deepEqual([planMove(boxed('archer'), 0, HERO, 3)?.box?.outcome, planMove(boxed('archer'), 0, HERO, 3)?.to], [undefined, 33]);
   });
 
   test('the dragon rider goes in the place of the first piece the dragon would take, from the track only; it slays the dragon for a king\'s prize', () => {
@@ -1953,6 +2058,12 @@ describe('heroes', () => {
     at(plain, 1, [blueAt(10), blueAt(33), GOAL]);
     const p = applyMove(rollFor(plain, 3), HERO);
     assert.deepEqual([p.event.captures, p.event.hero?.raised, p.state.pieces[1][1]], [[], [], blueAt(33)]);
+    // Heroes it knocks out too, but not the piece beside one.
+    const hero = withHero('death', 30, { kings: true });
+    at(hero, 1, [blueAt(10), blueAt(33)]);
+    hero.heroes[1] = { kind: 'frost', square: 33, left: 20, kills: 0, vests: 0, frozen: 0 };
+    const h = applyMove(rollFor(hero, 3), HERO);
+    assert.deepEqual([h.event.captures.map((c) => [c.seat, c.piece, c.points]), h.state.heroes[1], h.state.pieces[1][1]], [[[1, HERO, HERO_KILL]], null, blueAt(33)]);
   });
 
   test('the healer brings back the first of its pieces knocked out, on its own square, once a life', () => {

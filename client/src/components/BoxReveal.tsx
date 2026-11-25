@@ -4,6 +4,7 @@ import type { SeatView } from '../../../shared/protocol.ts';
 import { ICE_TURNS } from '../../../shared/rules.ts';
 import { POINTS } from '../../../shared/scoring.ts';
 import { seatName } from '../events.ts';
+import { HERO_LOOK } from '../heroes.ts';
 import type { BoxReveal } from '../useRoomStream.ts';
 
 /** The card in the middle of the board while a magic box shows what it held. */
@@ -14,17 +15,21 @@ export function BoxRevealCard({ reveal, seats }: { reveal: BoxReveal; seats: Sea
   const blast = box.outcome === 'bomb' && !box.saved;
   const good = box.outcome === 'vest' || box.outcome === 'plus' || box.saved;
   const bad = blast || box.outcome === 'minus' || box.outcome === 'freeze';
+  // A hero that opened it: its name where a piece's would be.
+  const mover = box.hero ? `${who}'s ${HERO_LOOK[box.hero].en.toLowerCase()} ${HERO_LOOK[box.hero].face}` : `${who}'s piece`;
   const [icon, title, text] =
     box.outcome === 'bomb'
       ? box.saved
-        ? ['🦺', 'A bomb — but the vest saved it!', `${who}'s piece stays on the board. The vest is used up.`]
-        : ['💣', 'A bomb!', `${who}'s piece goes back to the hangar.${box.points ? ` +${box.points} for ${owner}.` : ''}`]
+        ? ['🦺', 'A bomb — but the vest saved it!', `${mover} stays on the board. The vest is used up.`]
+        : ['💣', 'A bomb!', `${mover} ${box.hero ? 'is gone' : 'goes back to the hangar'}.${box.points ? ` +${box.points} for ${owner}.` : ''}`]
       : box.outcome === 'vest'
-        ? ['🦺', 'A protective vest!', `${who} picks a piece to wear it: that piece's next bomb won't hurt.`]
+        ? box.worn
+          ? ['🦺', 'A protective vest!', `${mover} wears it: its next bomb won't hurt.`]
+          : ['🦺', 'A protective vest!', `${who} picks a piece to wear it: that piece's next bomb won't hurt.`]
         : box.outcome === 'plus'
           ? ['💰', `+${POINTS.boxBonus} points!`, `${who} wins ${POINTS.boxBonus} points.`]
           : box.outcome === 'freeze'
-            ? ['🧊', 'Frozen!', `${who}'s piece is stuck here for ${who}'s next ${ICE_TURNS} turns.`]
+            ? ['🧊', 'Frozen!', `${mover} is stuck here for ${who}'s next ${ICE_TURNS} turns.`]
             : ['💸', `−${POINTS.boxPenalty} points!`, `${who} loses ${POINTS.boxPenalty} points.`];
   return (
     <div className="box-reveal" aria-live="polite">

@@ -8,6 +8,7 @@ import {
   HOME_FIRST,
   HOME_LAST,
   homeCell,
+  homeCellOf,
   JUMP_DISTANCE,
   LAYOUT_VERSION,
   PIECES_PER_SEAT,
@@ -321,29 +322,32 @@ export const STUCK_TURNS = 3;
 /**
  * The heroes. Each player picks HERO_TEAM kinds before the game starts, and from then on any roll that would launch
  * a piece can launch one of them instead (LAUNCH), one on the board at a time. A hero that has left the board rests
- * for HERO_REST_ROUNDS rounds before it can come on again; the other two can come on meanwhile. A hero
+ * for HERO_REST_ROUNDS rounds before it can come on again; the others can come on meanwhile. A hero
  * waits at its player's takeoff spot (HERO_START), then goes round the track for HERO_LIFE squares and is gone. It
  * never goes home, so a player with every piece home plays on with it. Only the archer knocks anyone out (and death
- * kings); the others just have their power, and can stop where anyone stands.
+ * kings and heroes); the others just have their power, and can stop where anyone stands. A magic box where a hero
+ * stops opens for it (HERO_BOX): what it holds hits the hero, a vest it wears itself.
  * - archer: goes forward or back, as its player likes, with every roll, and knocks out pieces and heroes.
  * - engineer: takes over a bomb of another colour it stops on (not one it passes), so it's its player's now (no
- *   points for it; the dragon's stay the dragon's), and no bomb hurts it. At the end of its life its player puts
+ *   points for it; the dragon's stay the dragon's), and no bomb hurts it. A magic box is always good for it: points,
+ *   or a vest for one of its player's pieces. At the end of its life its player puts
  *   down a super bomb, then it goes off where it stands (DRAGON_BLAST_REACH either side), taking opponents only.
  * - guardian: the first time one of its player's pieces on its square or GUARD_REACH either side would be knocked
  *   out or eaten by the dragon, it's knocked out in their place (which pays GUARDIAN_KILL). Bombs and blasts still
- *   get them.
+ *   get them. A magic box always holds a vest for it, for one of its player's pieces.
  * - frost: where it stops, other colours' pieces and heroes within FROST_REACH freeze for FROST_TURNS of their turns.
  * - thief: knocks nobody out; where it stops it robs every other colour's piece and hero there of THIEF_TIMES what
- *   knocking it out would have paid, takes their vests, and the bounty if the leader is one of them. A magic box
- *   is always good for it (points or a vest).
+ *   knocking it out would have paid, takes their vests, and the bounty if the leader is one of them. Robbing
+ *   another colour's thief makes it the king thief, and takes KING_THIEF_TIMES as much from that thief. A magic box
+ *   always gives it points.
  * - rider: the first time the dragon would eat or blow up one of its player's pieces, it goes in their place (not
  *   from the takeoff spot). It slays the dragon for a king's prize. (The archer slays it too, as a plain piece;
  *   no other hero does.)
  * - wizard: where it stops, other colours' pieces there but kings are charmed: for CHARM_ROUNDS rounds its player
  *   moves them (CHARM) round the track, past their own home column, as its own piece: they knock out anyone, and
  *   anyone can knock them out. Then they're their owners' again, where they stand.
- * - death: knocks out kings only, and for each it sends one of that colour's pieces in the centre back to its
- *   hangar, taking the points it brought (POINTS.home).
+ * - death: knocks out kings and heroes, never another piece, and for each king it sends one of that colour's
+ *   pieces in the centre back to its hangar, taking the points it brought (POINTS.home).
  * - healer: while it's on the board, the first of its player's pieces to be knocked out (bombs and the dragon
  *   too) comes back on the healer's square instead of the hangar, once a life.
  * - jester: where it stops, other colours' pieces on the track within JESTER_REACH move backwards for their
@@ -375,7 +379,7 @@ export const HERO_ROLE: Record<HeroKind, HeroRole> = {
 /** How many hero kinds each player picks for the game: one of each category. */
 export const HERO_TEAM = HERO_ROLES.length;
 /** Rounds a hero rests after it leaves the board, knocked out or done, before its player can launch it again. */
-export const HERO_REST_ROUNDS = 9;
+export const HERO_REST_ROUNDS = 14;
 /** How many squares a hero goes before it's gone: once round the track. */
 export const HERO_LIFE = TRACK_LEN;
 /** Knocking out a hero, by any means; the guardian pays more. */
@@ -386,6 +390,8 @@ export const FROST_REACH = 2;
 export const FROST_TURNS = 5;
 /** What the thief takes, times what a knock-out would pay. */
 export const THIEF_TIMES = 1.5;
+/** What the king thief takes from another thief, times what a thief takes. */
+export const KING_THIEF_TIMES = 3;
 export const CHARM_ROUNDS = 5;
 export const JESTER_REACH = 2;
 export const JESTER_TURNS = 2;
@@ -403,8 +409,12 @@ export const charmOf = (move: number) => ({ seat: Math.floor((move - CHARM) / PI
  * there; its first move takes it onto the track, forward only.
  */
 export const HERO_START = -2;
-/** What a magic box can hold for the thief. */
-const THIEF_BOX: readonly BoxOutcome[] = ['plus', 'vest'];
+/**
+ * What a magic box can hold for a hero that stops on it: points for the thief, something good for the engineer, a vest
+ * for the guardian (both hand theirs to a piece, HERO_VEST_GIVERS), anything for the others.
+ */
+export const HERO_BOX: Partial<Record<HeroKind, readonly BoxOutcome[]>> = { thief: ['plus'], engineer: ['plus', 'vest'], guardian: ['vest'] };
+const HERO_VEST_GIVERS: readonly HeroKind[] = ['engineer', 'guardian'];
 
 export interface Hero {
   kind: HeroKind;
@@ -414,8 +424,10 @@ export interface Hero {
   left: number;
   /** Its knock-outs, for kill streaks. */
   kills: number;
-  /** Vests it wears (the thief's): each stops a bomb. */
+  /** Vests it wears (from a magic box, or the thief's loot): each stops a bomb. */
   vests: number;
+  /** The thief that robbed another thief: the king thief, for the rest of its life. */
+  crowned?: boolean;
   /** Turns of its player's it can't move (frost). */
   frozen: number;
   /** Its once-a-life power is spent: the healer has healed, the trickster has swapped. */
@@ -616,6 +628,8 @@ export interface BombHit {
   king: boolean;
   /** A super bomb: the other pieces its blast reached. */
   blast?: BlastHit[];
+  /** A bomb in the home column a flight crossed: it got the piece in the air, halfway, not on landing. */
+  byFlight?: boolean;
 }
 
 /** A piece caught in a super bomb's blast. */
@@ -646,6 +660,10 @@ export interface BoxHit {
   points: number;
   revenge: boolean;
   king: boolean;
+  /** A hero opened it. */
+  hero?: HeroKind;
+  /** The vest in it goes on the hero that opened it, not on a piece its player picks. */
+  worn?: boolean;
 }
 
 /** A piece carried by a bridge. */
@@ -702,7 +720,9 @@ export interface HeroMove {
    * What the thief took from each piece or hero where it stopped (`from` as in a capture): `points` for the thief,
    * `lost` by its owner (no more than they had).
    */
-  stolen: { seat: Seat; piece: number; from: number; points: number; lost: number; vests: number; king: boolean }[];
+  stolen: { seat: Seat; piece: number; from: number; points: number; lost: number; vests: number; king: boolean; thief?: boolean }[];
+  /** The thief robbed another colour's thief, so it's the king thief now. */
+  crowned?: boolean;
   /** The bounty the thief took. */
   bounty?: number;
   /** What the frost froze where it stopped. */
@@ -1052,7 +1072,8 @@ function worth(state: GameState, hitter: Seat | null, victim: Seat, victimPiece:
  * Everyone `seat` knocks out by landing on track square `square`: other players' pieces and heroes (a charmed piece
  * is its charmer's, so its own colour can knock it out and its charmer can't), unless on their own safe square. A
  * guardian watching over pieces there goes in their place, and they go in `saves`. `taken` (keys "seat:piece") are
- * already out, and the mover's kill streak counts on from `streakFrom`. `kingsOnly`: death's way, kings and nothing else.
+ * already out, and the mover's kill streak counts on from `streakFrom`. `kingsOnly`: death's way, kings and heroes but
+ * no other piece (with kings off, any piece).
  */
 function knockOutsAt(
   state: GameState,
@@ -1087,7 +1108,7 @@ function knockOutsAt(
     } else {
       for (const j of here) hit(other, j, state.pieces[other][j]);
     }
-    if (other !== seat && !kingsOnly && h && h.square === square && !taken.has(`${other}:${HERO}`)) hit(other, HERO, square);
+    if (other !== seat && h && h.square === square && !taken.has(`${other}:${HERO}`)) hit(other, HERO, square);
   }
   return out;
 }
@@ -1274,9 +1295,25 @@ export function planMove(state: GameState, seat: Seat, piece: number, dice: numb
             });
           }
         }
+        // A bomb where the flight would knock out a piece gets the plane instead, in the air.
+        const under =
+          (rules.flightCapture || open) && crossed !== seat && !plan.bombed
+            ? state.bombs.find((b) => {
+                const c = homeCellOf(b.square);
+                return c?.seat === crossed && (open || c.pos === FLIGHT_CROSSES);
+              })
+            : undefined;
         cur += FLIGHT_DISTANCE;
         plan.flew = true;
         plan.path.push({ pos: cur, kind: 'fly' });
+        if (under) {
+          const saved = vests > 0;
+          if (saved) vests--;
+          const { points, revenge } = saved || under.owner === seat ? { points: 0, revenge: false } : worth(state, under.owner, seat, piece, cur);
+          plan.bombed = { owner: under.owner, square: under.square, pos: cur, atStep: plan.path.length - 1, saved, points, revenge, king: isKing(state, piece), byFlight: true };
+          if (under.super) plan.bombed.blast = blastAroundHome(state, under.owner, crossed, homeCellOf(under.square)!.pos, new Set(taken));
+          if (!saved) return finishPlan(plan, HANGAR, state);
+        }
         landed = land(cur);
         if (landed === 'hangar') return finishPlan(plan, HANGAR, state);
         if (landed === 'stay') break;
@@ -1347,8 +1384,8 @@ function planLaunch(state: GameState, seat: Seat, i: number, dice: number): Move
  * Where a hero would go with this roll, or null if it can't move. It goes round the track only, as far as the
  * dice says (the archer forward or back) but no further than its life has left, and can't pass another
  * colour's wall. Where it stops it does what its power does: the archer knocks out other colours, death their kings,
- * the thief robs them, the wizard charms them. A bomb there sets it off (the engineer takes it over instead). It takes no colour jump, flight, bridge or power square, and opens no magic box, but the thief, for
- * whom it's always good.
+ * the thief robs them, the wizard charms them. A bomb there sets it off (the engineer takes it over instead). It takes no colour jump, flight, bridge or power square. A magic
+ * box there opens for it, after its power (HERO_BOX).
  */
 function planHeroMove(state: GameState, seat: Seat, dice: number, back: boolean, openBox?: OpenBox): MovePlan | null {
   const h = state.heroes?.[seat];
@@ -1396,15 +1433,16 @@ function planHeroMove(state: GameState, seat: Seat, dice: number, back: boolean,
     for (const v of here) {
       if (isSafe(state, v.seat, to)) continue;
       const w = worth(state, seat, v.seat, v.piece, v.from);
-      const points = Math.round((w.points - (w.bounty ?? 0)) * THIEF_TIMES);
+      // Another thief: robbing it makes this one the king thief, and it takes KING_THIEF_TIMES as much.
+      const thief = v.piece === HERO && state.heroes?.[v.seat]?.kind === 'thief';
+      const points = Math.round((w.points - (w.bounty ?? 0)) * THIEF_TIMES * (thief ? KING_THIEF_TIMES : 1));
       const have = left.get(v.seat) ?? Math.max(0, state.stats[v.seat].points);
       const lost = Math.min(points, have);
       left.set(v.seat, have - lost);
-      move.stolen.push({ seat: v.seat, piece: v.piece, from: v.from, points, lost, vests: vestsOf(state, v.seat, v.piece), king: w.king });
+      move.stolen.push({ seat: v.seat, piece: v.piece, from: v.from, points, lost, vests: vestsOf(state, v.seat, v.piece), king: w.king, ...(thief ? { thief } : {}) });
+      if (thief) move.crowned = true;
     }
     if (state.rules.bounty && state.bounty && move.stolen.some((x) => x.seat === state.bounty!.seat)) move.bounty = state.bounty.value;
-    const box = state.boxes?.find((b) => b.square === to);
-    if (box) plan.box = { owner: box.owner, square: to, pos: to, atStep, outcome: openBox?.(THIEF_BOX), saved: false, points: 0, revenge: false, king: false };
   } else if (h.kind === 'wizard') {
     // Pieces there fall under its spell, but kings.
     for (const v of here) {
@@ -1453,6 +1491,19 @@ function planHeroMove(state: GameState, seat: Seat, dice: number, back: boolean,
       const oh = state.heroes?.[o];
       if (oh && oh.square >= 0 && apart(oh.square, to) <= FROST_REACH && !taken.has(`${o}:${HERO}`)) move.froze.push({ seat: o, piece: HERO });
     }
+  }
+
+  // A magic box opens for it, after its power. A bomb in it gets the hero unless it wears a vest; a vest goes on the
+  // hero, or for the engineer and the guardian on one of their player's pieces (on the hero when there's none).
+  const box = state.boxes?.find((b) => b.square === to);
+  if (box) {
+    const outcome = openBox?.(HERO_BOX[h.kind] ?? BOX_OUTCOMES);
+    const saved = outcome === 'bomb' && h.vests > 0;
+    const blast = outcome === 'bomb' && !saved;
+    const { points, revenge } = blast && box.owner !== seat ? worth(state, box.owner, seat, HERO, to) : { points: 0, revenge: false };
+    const wearer = HERO_VEST_GIVERS.includes(h.kind) && state.pieces[seat].some((p, j) => p !== GOAL && charmedBy(state, seat, j) === null);
+    plan.box = { owner: box.owner, square: to, pos: to, atStep, outcome, saved, points, revenge, king: false, hero: h.kind, ...(outcome === 'vest' && !wearer ? { worn: true } : {}) };
+    if (blast) return finishHeroPlan(plan, HANGAR, state);
   }
   return finishHeroPlan(plan, to, state);
 }
@@ -1744,18 +1795,34 @@ function startEvent(s: GameState, rand: Rand): void {
   if (kind === 'earthquake') shake(s, rand);
 }
 
-/** The earthquake: every bomb, super bomb and magic box jumps to a free square, never one another has just taken. */
+/**
+ * The earthquake: every bomb, super bomb and magic box jumps to a free square, never one another has just taken. A
+ * bomb on the track can land in a home column too (a free cell of a player still bringing pieces home, not its
+ * owner's); one in a home column stays in one, the same or another. A magic box stays on the track.
+ */
 function shake(s: GameState, rand: Rand): void {
   const bombs = s.bombs;
   const boxes = s.boxes ?? [];
   s.bombs = [];
   s.boxes = [];
-  const elsewhere = (from: number) => {
-    const free = freeSquares(s).filter((sq) => sq !== from);
+  const homeCells = (owner: Seat | null) =>
+    s.active
+      .filter((x) => x !== owner && !seatFinished(s, x))
+      .flatMap((x) =>
+        Array.from({ length: GOAL - HOME_FIRST }, (_, k) => HOME_FIRST + k)
+          .filter((pos) => !s.pieces[x].includes(pos))
+          .map((pos) => homeCell(x, pos)),
+      )
+      .filter((sq) => !s.bombs.some((b) => b.square === sq));
+  const elsewhere = (from: number, cells: number[]) => {
+    const free = cells.filter((sq) => sq !== from);
     return free.length ? free[rand(free.length)] : from;
   };
-  for (const b of bombs) s.bombs.push({ ...b, square: elsewhere(b.square) });
-  for (const b of boxes) s.boxes.push({ ...b, square: elsewhere(b.square) });
+  for (const b of bombs) {
+    const cells = homeCellOf(b.square) ? homeCells(b.owner) : [...freeSquares(s), ...homeCells(b.owner)];
+    s.bombs.push({ ...b, square: elsewhere(b.square, cells) });
+  }
+  for (const b of boxes) s.boxes.push({ ...b, square: elsewhere(b.square, freeSquares(s)) });
 }
 
 /**
@@ -2014,12 +2081,15 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
   if (plan.box) {
     const { owner, square, points, saved, outcome } = plan.box;
     s.boxes = s.boxes.filter((b) => b.square !== square);
-    if (outcome === 'freeze') s.frozen[seat][piece] = FROZEN_TURNS;
+    if (outcome === 'freeze') {
+      if (hero) hero.frozen = Math.max(hero.frozen, FROZEN_TURNS);
+      else s.frozen[seat][piece] = FROZEN_TURNS;
+    }
     if (outcome === 'bomb' && saved) useVest(s, seat, piece);
-    // The thief wears a vest it finds itself.
-    if (outcome === 'vest' && hero) hero.vests++;
+    if (outcome === 'vest' && hero && plan.box.worn) hero.vests++;
     if (outcome === 'bomb' && !saved) {
       s.stats[seat].lost++;
+      if (hero) heroGone(s, seat);
       if (owner !== seat) {
         s.stats[owner].captures++;
         s.stats[owner].points += points;
@@ -2092,7 +2162,7 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
     s.sixStreak = 0;
     s.streakMoved = [];
   }
-  const vest = plan.box?.outcome === 'vest' && !hero;
+  const vest = plan.box?.outcome === 'vest' && !plan.box.worn;
   if (s.heroEnding !== null || vest || plan.power) {
     // The turn waits while the mover puts down the engineer's super bomb, or picks who wears the vest, then a
     // power, and carries on as it would have.
@@ -2118,6 +2188,7 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
  */
 function heroDoes(s: GameState, plan: MovePlan, hero: Hero | null): void {
   const move = plan.hero!;
+  if (move.crowned && hero) hero.crowned = true;
   for (const b of s.bombs) if (move.hijacked.includes(b.square)) b.owner = plan.seat;
   for (const x of move.stolen) {
     s.stats[x.seat].points -= x.lost;

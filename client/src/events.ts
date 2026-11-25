@@ -42,15 +42,25 @@ function heroMove(ev: MoveEvent, who: string, seats: SeatView[]): string {
   bits.push(...knockOuts(ev, seats));
   if (h.hijacked.length) bits.push(`took over ${h.hijacked.length === 1 ? 'a bomb' : `${h.hijacked.length} bombs`} 💣 — they're ${who}'s now`);
   for (const x of h.stolen) {
-    const whose = `${seatName(seats, x.seat)}'s ${x.piece >= HERO ? 'hero' : x.king ? 'king 👑' : 'piece'}`;
-    bits.push(`robbed ${whose} 💰 +${x.points}${x.vests ? ' and a vest 🦺' : ''}`);
+    const whose = `${seatName(seats, x.seat)}'s ${x.thief ? 'thief' : x.piece >= HERO ? 'hero' : x.king ? 'king 👑' : 'piece'}`;
+    bits.push(`robbed ${whose} 💰 +${x.points}${x.vests ? ' and a vest 🦺' : ''}${x.thief ? ' — the king thief 👑🥷' : ''}`);
   }
   if (h.charmed.length) bits.push(`charmed ${h.charmed.map((v) => `${seatName(seats, v.seat)}'s piece`).join(' and ')} 🪄 — ${who}'s to move for a while`);
   for (const r of h.raised) bits.push(`sent one of ${seatName(seats, r.seat)}'s pieces back from the centre 💀 +${r.points}`);
   if (h.bounty) bits.push(`took the bounty 🎯 +${h.bounty}`);
   if (h.froze.length) bits.push(`froze ${h.froze.length === 1 ? 'a piece' : `${h.froze.length} pieces`} ❄️`);
   if (h.jested?.length) bits.push(`turned ${h.jested.length === 1 ? 'a piece' : `${h.jested.length} pieces`} round 🤡`);
-  if (ev.box?.outcome) bits.push(ev.box.outcome === 'plus' ? `found +${POINTS.boxBonus} in a magic box 🎁` : 'found a vest in a magic box 🦺');
+  if (ev.box?.outcome) {
+    const b = ev.box;
+    const inside = {
+      bomb: b.saved ? 'a bomb, but its vest saved it 🦺' : `a bomb 💣, and it's gone${b.points ? ` +${b.points} for ${seatName(seats, b.owner)}` : ''}`,
+      vest: b.worn ? 'a vest 🦺, which it wears' : 'a vest 🦺 for one of their pieces',
+      plus: `+${POINTS.boxBonus} points 💰`,
+      minus: `−${POINTS.boxPenalty} points`,
+      freeze: `ice 🧊 — it sits out ${ICE_TURNS} turns`,
+    }[b.outcome!];
+    bits.push(`opened a magic box 🎁: ${inside}`);
+  }
   if (ev.bombed && !ev.bombed.saved) bits.push('stepped on a bomb 💣 and is gone');
   else if (ev.bombed) bits.push('stepped on a bomb — its vest saved it 🦺');
   if (ev.dragon) bits.push(`slew the dragon 🐉 +${ev.dragon.points}`);
@@ -112,9 +122,10 @@ export function describe(ev: GameEvent, seats: SeatView[]): string {
     const b = ev.bombed;
     const whose = b.owner === null ? "the dragon's" : b.owner === ev.seat ? 'their own' : `${seatName(seats, b.owner)}'s`;
     const kind = b.blast ? 'super bomb 💥' : 'bomb 💣';
-    if (b.saved) bits.push(`stepped on ${whose} ${kind} — the vest saved it 🦺`);
-    else if (b.owner === null || b.owner === ev.seat) bits.push(`stepped on ${whose} ${kind}`);
-    else bits.push(`stepped on ${whose} ${kind} +${b.points} for ${seatName(seats, b.owner)}`);
+    const hit = b.byFlight ? `flew over ${whose} ${kind} in a home column` : `stepped on ${whose} ${kind}`;
+    if (b.saved) bits.push(`${hit} — the vest saved it 🦺`);
+    else if (b.owner === null || b.owner === ev.seat) bits.push(`${hit}${b.byFlight ? ' and was blown out of the air' : ''}`);
+    else bits.push(`${hit}${b.byFlight ? ' and was blown out of the air' : ''} +${b.points} for ${seatName(seats, b.owner)}`);
     const caught = (b.blast ?? []).filter((v) => !v.saved);
     if (caught.length) bits.push(`the blast took ${caught.map((v) => seatName(seats, v.seat)).join(', ')} with it`);
   }

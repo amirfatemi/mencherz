@@ -1,4 +1,4 @@
-import { CHARM_ROUNDS, DRAGON_PRIZE, FROST_REACH, FROST_TURNS, GUARD_REACH, GUARDIAN_KILL, JESTER_REACH, JESTER_TURNS, THIEF_TIMES, type HeroKind, type HeroRole } from '../../shared/rules.ts';
+import { CHARM_ROUNDS, DRAGON_PRIZE, FROST_REACH, FROST_TURNS, GUARD_REACH, GUARDIAN_KILL, JESTER_REACH, JESTER_TURNS, KING_THIEF_TIMES, THIEF_TIMES, type HeroKind, type HeroRole } from '../../shared/rules.ts';
 import { POINTS } from '../../shared/scoring.ts';
 import archerArt from './assets/heroes/archer.webp';
 import deathArt from './assets/heroes/death.webp';
@@ -102,7 +102,7 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#ffcc80',
     ring: '#fb8c00',
     dark: '#b23c00',
-    power: 'روی هر بمب حریفی بایستد، آن بمب مال خودت می‌شود (از رویش رد شدن کافی نیست، و بمب اژدها نه)، و هیچ بمبی منفجرش نمی‌کند. آخر عمرش یک ابر بمب هر جا بخواهی می‌گذارد و بعد با شمارش ۱، ۲، ۳ خودش منفجر می‌شود: خانهٔ خودش و یک خانه جلو و عقبش. انفجارش فقط حریف‌ها را می‌برد و به مهره‌های خودت کاری ندارد.',
+    power: `روی هر بمب حریفی بایستد، آن بمب مال خودت می‌شود (از رویش رد شدن کافی نیست، و بمب اژدها نه)، و هیچ بمبی منفجرش نمی‌کند. آخر عمرش یک ابر بمب هر جا بخواهی می‌گذارد و بعد با شمارش ۱، ۲، ۳ خودش منفجر می‌شود: خانهٔ خودش و یک خانه جلو و عقبش. انفجارش فقط حریف‌ها را می‌برد و به مهره‌های خودت کاری ندارد. جعبهٔ جادو برایش همیشه خوب است: یا ${fa(POINTS.boxBonus)} امتیاز، یا جلیقه برای یکی از مهره‌هایت.`,
   },
   guardian: {
     fa: 'نگهبان',
@@ -113,7 +113,7 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#90caf9',
     ring: '#1e78e6',
     dark: '#0d2f7a',
-    power: `مراقب مهره‌های تو روی خانهٔ خودش و ${fa(GUARD_REACH)} خانه جلو و عقبش است: اولین باری که حریف یا اژدها بخواهد یکی‌شان را بزند، نگهبان جای آن‌ها فدا می‌شود و از بازی می‌رود. جلوی بمب را نمی‌گیرد. هر کس بزندش ${fa(GUARDIAN_KILL)} امتیاز می‌گیرد.`,
+    power: `مراقب مهره‌های تو روی خانهٔ خودش و ${fa(GUARD_REACH)} خانه جلو و عقبش است: اولین باری که حریف یا اژدها بخواهد یکی‌شان را بزند، نگهبان جای آن‌ها فدا می‌شود و از بازی می‌رود. جلوی بمب را نمی‌گیرد. هر کس بزندش ${fa(GUARDIAN_KILL)} امتیاز می‌گیرد. روی جعبهٔ جادو همیشه یک جلیقه پیدا می‌کند و تو آن را به هر مهره‌ات که بخواهی می‌پوشانی.`,
   },
   frost: {
     fa: 'یخ‌زن',
@@ -135,7 +135,7 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#ce93d8',
     ring: '#8e24aa',
     dark: '#3d0a5c',
-    power: `کسی را نمی‌زند؛ هر جا بایستد از هر مهرهٔ حریف آنجا ${fa(THIEF_TIMES)} برابرِ امتیازی را می‌دزدد که زدنش داشت (پادشاه، انتقام و جلو بودن مهره هم حساب است)، با جلیقه‌اش و جایزهٔ نفر اول. جعبهٔ جادو برایش همیشه خوب است.`,
+    power: `کسی را نمی‌زند؛ هر جا بایستد از هر مهرهٔ حریف آنجا ${fa(THIEF_TIMES)} برابرِ امتیازی را می‌دزدد که زدنش داشت (پادشاه، انتقام و جلو بودن مهره هم حساب است)، با جلیقه‌اش و جایزهٔ نفر اول. اگر دزدِ حریف را بدزدد، شاه دزد 👑 می‌شود و از آن دزد ${fa(KING_THIEF_TIMES)} برابرِ یک دزدی معمولی برمی‌دارد. جعبهٔ جادو همیشه ${fa(POINTS.boxBonus)} امتیاز به او می‌دهد.`,
   },
   rider: {
     fa: 'اژدهاسوار',
@@ -168,7 +168,7 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#cfd8dc',
     ring: '#5d6d7e',
     dark: '#1c2833',
-    power: `فقط پادشاه را می‌زند و روی بقیهٔ مهره‌ها کاری ندارد. پادشاهی که بزند، یکی از مهره‌هایی که آن حریف به خانه رسانده به آشیانه برمی‌گردد و ${fa(POINTS.home)} امتیازش مال تو می‌شود.`,
+    power: `پادشاه‌ها و هیروهای حریف را می‌زند، ولی هیچ مهرهٔ دیگری را نمی‌زند. پادشاهی که بزند، یکی از مهره‌هایی که آن حریف به خانه رسانده به آشیانه برمی‌گردد و ${fa(POINTS.home)} امتیازش مال تو می‌شود.`,
   },
   healer: {
     fa: 'طبیب',

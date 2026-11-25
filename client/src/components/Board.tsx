@@ -1036,14 +1036,16 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
             );
           })}
 
-        {/* Its heroes to pick from, across the hangar. */}
+        {/* Its heroes to pick from, two by two in the hangar, as its pieces sit there. */}
         {benchOpen &&
           launches.length > 0 &&
           (() => {
             const seat = game.turn;
             const c = toPx(HANGAR_CENTERS[seat], rot);
             const h = rotateShape(HANGARS[seat], rot);
-            const gap = CELL * 1.15;
+            // Each choice is a medal with its name below; a row is 1.21 cells tall, the two 0.1 apart.
+            const col = CELL * 0.68;
+            const rows = [-CELL * 0.84, CELL * 0.47];
             return (
               <g className="bench-choices">
                 <g onClick={() => setBenchOpen(false)}>
@@ -1053,23 +1055,23 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
                   const j = LAUNCH + i;
                   const ready = launches.includes(j);
                   const rest = heroRestLeft(game, seat, kind);
-                  const team = game.heroTeams[seat].length;
-                  const x = c.x + (i - (team - 1) / 2) * gap;
+                  const x = c.x + (i % 2 ? col : -col);
+                  const y = c.y + rows[Math.floor(i / 2) % 2];
                   return (
                     <g
                       key={j}
                       className={ready ? 'archer-choice' : 'bench-resting'}
-                      transform={`translate(${x} ${c.y - CELL * 0.15})`}
+                      transform={`translate(${x} ${y})`}
                       onClick={ready ? () => onMove(j) : undefined}
                       role={ready ? 'button' : undefined}
                       aria-label={ready ? `Bring on the ${HERO_LOOK[kind].en}` : `The ${HERO_LOOK[kind].en} rests ${rest} more rounds`}
                     >
                       <title>{ready ? HERO_LOOK[kind].power : `${HERO_LOOK[kind].fa}: ${rest.toLocaleString('fa-IR')} دور دیگر استراحت می‌کند`}</title>
-                      <circle className="archer-choice-ring" r={CELL * 0.5} fill="rgba(255,255,255,0.92)" stroke={HERO_LOOK[kind].ring} strokeWidth={3} />
-                      <HeroMedal kind={kind} r={CELL * 0.33} />
-                      <g transform={`translate(0 ${CELL * 0.78})`}>
-                        <rect x={-CELL * 0.56} y={-CELL * 0.22} width={CELL * 1.12} height={CELL * 0.44} rx={CELL * 0.22} fill={ready ? HERO_LOOK[kind].dark : '#616161'} stroke="#fff" strokeWidth={1.5} />
-                        <text textAnchor="middle" dominantBaseline="central" fontSize={CELL * 0.24} fontWeight={800} fill="#fff" direction="rtl">
+                      <circle className="archer-choice-ring" r={CELL * 0.42} fill="rgba(255,255,255,0.92)" stroke={HERO_LOOK[kind].ring} strokeWidth={3} />
+                      <HeroMedal kind={kind} r={CELL * 0.28} />
+                      <g transform={`translate(0 ${CELL * 0.6})`}>
+                        <rect x={-CELL * 0.6} y={-CELL * 0.19} width={CELL * 1.2} height={CELL * 0.38} rx={CELL * 0.19} fill={ready ? HERO_LOOK[kind].dark : '#616161'} stroke="#fff" strokeWidth={1.5} />
+                        <text textAnchor="middle" dominantBaseline="central" fontSize={CELL * 0.22} fontWeight={800} fill="#fff" direction="rtl">
                           {ready ? HERO_LOOK[kind].fa : `⏳ ${rest.toLocaleString('fa-IR')} دور`}
                         </text>
                       </g>

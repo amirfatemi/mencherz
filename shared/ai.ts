@@ -20,6 +20,7 @@ import {
   availablePowers,
   ambushTargets,
   asSeen,
+  HERO_BOX,
   HERO_KINDS,
   HERO_ROLE,
   HERO_ROLES,
@@ -118,6 +119,8 @@ function applyPlan(state: GameState, plan: MovePlan): GameState {
 function heroScore(plan: MovePlan): number {
   let s = 2 + plan.points * 1.5 + plan.captures.length * 12 + plan.hero!.froze.length * 3 + plan.hero!.hijacked.length * 5 + plan.hero!.jested.length * 4;
   if (plan.to === HANGAR) s -= 12;
+  // A magic box: always good for the thief, the engineer and the guardian; for the others a gamble that evens out.
+  if (plan.box) s += HERO_BOX[plan.hero!.kind] ? 6 : -1;
   return s;
 }
 

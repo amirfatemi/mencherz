@@ -6,6 +6,7 @@ import { EARLY_UNTIL, KING, LATE_FROM, POINTS, REVENGE, killStreakBonus } from '
 import { describe, seatName } from '../events.ts';
 
 export const MEDALS = ['🥇', '🥈', '🥉', '4th'];
+const ordinal = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
 
 interface Props {
   game: GameState;
@@ -52,17 +53,19 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
     over && game.standings.length
       ? game.standings
       : [...game.active].sort((a, b) => game.stats[b].points - game.stats[a].points);
-  // The dragon plays as one more player: it goes in by its points, with no place of its own.
+  // The dragon plays as one more player: it goes in by its points and takes a place, pushing those below it down one.
+  // At the end the players keep their medals, and it shows the place its points earned.
   const dragon = game.rules.dragon ? (game.dragonStats ?? { points: 0, captures: 0, slain: 0 }) : null;
   const dragonAt = dragon ? rows.findIndex((s) => game.stats[s].points < dragon.points) : -1;
+  const dragonPlace = dragonAt === -1 ? rows.length + 1 : dragonAt + 1;
+  const placeOf = (i: number) => (over && game.standings.length ? MEDALS[i] : i + 1 + (dragon && dragonAt !== -1 && i >= dragonAt ? 1 : 0));
   const dragonRow = dragon && (
     <tr key="dragon" className="dragon-row" style={{ '--seat': '#e65100' } as CSSProperties}>
-      <td className="place">🐉</td>
+      <td className="place">{over && game.standings.length ? ordinal(dragonPlace) : dragonPlace}</td>
       <td className="who">
         <span className="swatch" />
-        <span className="who-name">{DRAGON_NAME}</span>
-        <span className="mark" title="The dragon plays too: what it eats or blows up, and what its bombs take, scores for it">
-          🐉
+        <span className="who-name" title="The dragon plays too: what it eats or blows up, and what its bombs take, scores for it">
+          🐉 {DRAGON_NAME}
         </span>
       </td>
       <td>—</td>
@@ -131,7 +134,7 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
                 className={`${seat === game.turn && !over ? 'current' : ''}${seat === mySeat ? ' me' : ''}`}
                 style={{ '--seat': COLOR_HEX[seat] } as CSSProperties}
               >
-                <td className="place">{over && game.standings.length ? MEDALS[i] : i + 1}</td>
+                <td className="place">{placeOf(i)}</td>
                 <td className="who">
                   <span className="swatch" />
                   <span className="who-name">{seatName(seats, seat)}</span>

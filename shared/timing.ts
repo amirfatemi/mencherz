@@ -96,6 +96,7 @@ export function settledAt(ev: MoveEvent): number {
 
 /** When a bomb blows the mover up: on landing for a placed bomb, after the reveal for one in a box. */
 export function blastAt(ev: MoveEvent): number {
-  if (ev.bombed && !ev.bombed.saved) return stepEnd(ev, ev.bombed.atStep);
+  // A bomb under a flight line gets the plane halfway, as a flight's knock-out does.
+  if (ev.bombed && !ev.bombed.saved) return stepEnd(ev, ev.bombed.atStep) - (ev.bombed.byFlight ? STEP_MS.fly / 2 : 0);
   return boxOpenAt(ev) + BOX_REVEAL_MS;
 }

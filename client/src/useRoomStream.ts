@@ -110,6 +110,7 @@ function moveBanner(ev: MoveEvent): { at: number; text: string; tone: Banner['to
   const hero = ev.hero;
   if (hero?.stolen.length) {
     const took = hero.stolen.reduce((n, x) => n + x.points, 0) + (hero.bounty ?? 0);
+    if (hero.crowned) return { at: arrivalAt(ev), text: `👑🥷 شاه دزد! +${took}`, tone: 'gold', slow: true };
     const text = hero.stolen.some((x) => x.king) ? `🥷 پادشاه را دزدید! +${took}` : `🥷 دزدی! +${took}`;
     return { at: arrivalAt(ev), text, tone: 'gold', slow: false };
   }
@@ -265,9 +266,11 @@ function scoreMoments(ev: MoveEvent, cinematic: boolean): ScoreMoment[] {
   return out;
 }
 
-/** A knocked-out piece flying back to its hangar; a hero flies to its player's hangar and is gone. */
-function returnHome(seat: Seat, piece: number, from: number, start: number): Motion {
-  const at = movePoint(seat, piece, from);
+/**
+ * A knocked-out piece flying back to its hangar; a hero flies to its player's hangar and is gone. `at`: where it
+ * starts from, when not its square (a plane a bomb got in the air).
+ */
+function returnHome(seat: Seat, piece: number, from: number, start: number, at = movePoint(seat, piece, from)): Motion {
   const hero = piece >= HERO;
   return {
     key: pieceKey(seat, piece),
@@ -316,7 +319,8 @@ function moveTimeline(ev: MoveEvent): Timeline {
   if (blast) {
     // Later motions for the same piece take over, so it flies home from where it blew up.
     const at = blastAt(ev);
-    tl.motions.push(returnHome(ms, mp, blast.pos, at));
+    // A bomb under a flight line gets the plane over the bomb, halfway.
+    tl.motions.push(returnHome(ms, mp, blast.pos, at, ev.bombed?.byFlight ? squarePoint(blast.square) : undefined));
     tl.booms.push({ at: squarePoint(blast.square), start: at });
     tl.total = Math.max(tl.total, at + CAPTURE_MS);
   }
