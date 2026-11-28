@@ -36,7 +36,7 @@ export const COUNTDOWN_MS = 1800;
 export function eventDuration(event: GameEvent | null | undefined, holdPasses = true): number {
   if (!event) return 0;
   if (event.type === 'roll') {
-    return (event.slow ? SLOW_ROLL_MS : ROLL_MS) + dragonMs(event) + (event.penalized.length ? CAPTURE_MS : 0) + (event.outcome === 'pass' && holdPasses ? PASS_HOLD_MS : 0);
+    return (event.slow ? SLOW_ROLL_MS : ROLL_MS) + zombieMs(event) + dragonMs(event) + (event.penalized.length ? CAPTURE_MS : 0) + (event.outcome === 'pass' && holdPasses ? PASS_HOLD_MS : 0);
   }
   // The engineer's last super bomb drops, then it counts down and goes off.
   if (event.type === 'bomb' && event.ends) return BOMB_MS + COUNTDOWN_MS + CAPTURE_MS;
@@ -46,16 +46,31 @@ export function eventDuration(event: GameEvent | null | undefined, holdPasses = 
   if (event.hero?.launch) return HERO_MS;
   let ms = settledAt(event);
   // Knocked-out pieces, the mover itself after a bomb, or a super bomb's blast fly back to the hangar.
-  if (event.captures.length || event.to === HANGAR || event.bombed?.blast?.some((v) => !v.saved)) ms += CAPTURE_MS;
+  if (event.captures.length || event.zombies?.length || event.to === HANGAR || event.bombed?.blast?.some((v) => !v.saved)) ms += CAPTURE_MS;
   return ms;
 }
 
 /** How long the dice shows its number before the dragon moves with it. */
 export const DRAGON_PAUSE_MS = 450;
 
-/** When the dragon stops after a roll, in ms from the start of the roll. */
+/** When the dragon stops after a roll, in ms from the start of the roll (the zombies go first). */
 export function dragonStopsAt(event: RollEvent): number {
-  return ROLL_MS + DRAGON_PAUSE_MS + (event.dragon?.steps ?? 0) * STEP_MS.step;
+  return ROLL_MS + zombieMs(event) + DRAGON_PAUSE_MS + (event.dragon?.steps ?? 0) * STEP_MS.step;
+}
+
+/** When the zombies stop after a roll, in ms from the start of the roll. */
+export function zombiesStopAt(event: RollEvent): number {
+  return ROLL_MS + DRAGON_PAUSE_MS + Math.max(0, ...(event.zombies?.moves ?? []).map((m) => m.steps)) * STEP_MS.step;
+}
+
+/**
+ * The zombies stepping back with a roll, all at once, before the dragon: a pause while the dice shows, their steps,
+ * then what they bit or blew up flying home.
+ */
+export function zombieMs(event: RollEvent): number {
+  const z = event.zombies;
+  if (!z) return 0;
+  return zombiesStopAt(event) - ROLL_MS + (z.bitten.length || z.blown.length ? CAPTURE_MS : 0);
 }
 
 /** The dragon stepping along with a roll, square by square, then anything it ate flying home, or the 1, 2, 3 and its blast. */

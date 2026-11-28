@@ -50,6 +50,7 @@ import {
   KING_PIECE,
   LAUNCH,
   SUPER_BOMB_REACH,
+  ZOMBIE_KILL,
   asSeen,
   charmMove,
   charmedBy,
@@ -165,6 +166,10 @@ function Defs() {
       <radialGradient id="dragon-bg" cx="0.4" cy="0.35" r="0.75">
         <stop offset="0" stopColor="#fff3e0" />
         <stop offset="1" stopColor="#ffb74d" />
+      </radialGradient>
+      <radialGradient id="zombie-bg" cx="0.4" cy="0.35" r="0.75">
+        <stop offset="0" stopColor="#f1f8e9" />
+        <stop offset="1" stopColor="#9ccc65" />
       </radialGradient>
       <linearGradient id="power-sq" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stopColor="#7e57c2" />
@@ -504,6 +509,43 @@ function DragonIcon({ x, y, left }: { x: number; y: number; left: number }) {
   );
 }
 
+/**
+ * A zombie, going back along the board with every roll, with how many stand together; the zombie dragon (a dragon
+ * a zombie bit) bigger, sickly green, with a zombie badge.
+ */
+function ZombieIcon({ x, y, dragon, count, lift = 0 }: { x: number; y: number; dragon?: boolean; count: number; lift?: number }) {
+  const r = dragon ? CELL * 0.56 : CELL * 0.42;
+  return (
+    <g className={`zombie${dragon ? ' zombie-dragon' : ''}`} transform={`translate(${x} ${y - lift * CELL * 0.3})`} pointerEvents="none">
+      <title>
+        {dragon
+          ? `The zombie dragon — a dragon a zombie bit. It goes back along the dragon's route with every roll, home columns too, and bites what it stops on: each one bitten goes home and rises as a zombie. It stays until a piece lands on it: your king gets +${DRAGON_PRIZE.king}, any other piece +${DRAGON_PRIZE.piece}.`
+          : `A zombie — it goes back round the track with every roll, before the dragon, and bites what it stops on: each one bitten goes home and rises as a zombie. Land on it for +${ZOMBIE_KILL}; a bomb blows it up.`}
+      </title>
+      <g className="zombie-body">
+        <circle r={r * 1.18} className="zombie-aura" />
+        <circle r={r} fill="url(#zombie-bg)" stroke="#33691e" strokeWidth={3} />
+        <text textAnchor="middle" dominantBaseline="central" fontSize={r * 1.35}>
+          {dragon ? '🐉' : '🧟'}
+        </text>
+      </g>
+      {dragon && (
+        <text x={CELL * 0.48} y={-CELL * 0.46} textAnchor="middle" dominantBaseline="central" fontSize={CELL * 0.36}>
+          🧟
+        </text>
+      )}
+      {count > 1 && (
+        <g transform={`translate(${r * 0.85} ${-r * 0.85})`}>
+          <circle r={CELL * 0.2} fill="#33691e" stroke="#fff" strokeWidth={2} />
+          <text textAnchor="middle" dy="0.35em" fontSize={CELL * 0.22} fontWeight={800} fill="#fff">
+            ×{count}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
+
 /** "MOST WANTED", written in the hangar's border like the name, for whoever has the bounty on them. */
 function WantedLabel({ x, y, value }: { x: number; y: number; value: number }) {
   return (
@@ -769,6 +811,17 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
                   <circle cx={p.x} cy={p.y} r={CELL * 0.5} fill="none" stroke="#d50000" strokeWidth={4} className="threat" />
                   <text x={p.x} y={p.y - CELL * 0.75} className="preview-points" textAnchor="middle">
                     {c.revenge ? '⚔️ ' : ''}+{c.points}
+                  </text>
+                </g>
+              );
+            })}
+            {(preview.zombies ?? []).map((z) => {
+              const p = toPx(dragonPoint(z.at), rot);
+              return (
+                <g key={`zombie${z.i}`}>
+                  <circle cx={p.x} cy={p.y} r={CELL * 0.55} fill="none" stroke="#d50000" strokeWidth={4} className="threat" />
+                  <text x={p.x} y={p.y - CELL * 0.8} className="preview-points" textAnchor="middle">
+                    🧟 +{z.points}
                   </text>
                 </g>
               );
@@ -1126,6 +1179,17 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
             const p = toPx(at, rot);
             return <DragonIcon x={p.x} y={p.y} left={DRAGON_PATH.length - game.dragon.moved} />;
           })()}
+
+        {/* The zombies: those standing together drawn once, with how many; each its own while it moves. */}
+        {(game.zombies ?? []).map((z, i, all) => {
+          const a = anim?.pieces.get(`zombie:${i}`);
+          if (a?.gone) return null;
+          const still = (j: number) => !anim?.pieces.has(`zombie:${j}`);
+          if (!a && all.some((o, j) => j < i && still(j) && !o.dragon && !z.dragon && o.at === z.at)) return null;
+          const count = a || z.dragon ? 1 : all.filter((o, j) => still(j) && !o.dragon && o.at === z.at).length;
+          const p = toPx(a ?? dragonPoint(z.at), rot);
+          return <ZombieIcon key={`zombie${i}`} x={p.x} y={p.y} dragon={z.dragon} count={count} lift={a?.lift} />;
+        })}
 
         {/* A light tint for the dark night, a haze for fog. */}
         {(game.event?.kind === 'darkNight' || game.event?.kind === 'fog') && (

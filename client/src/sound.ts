@@ -147,6 +147,12 @@ export const sfx = {
     tone({ f: 70, to: 150, dur: 0.55, type: 'sawtooth', vol: 0.12 });
     noise({ dur: 0.5, vol: 0.12, freq: 300, to: 900, type: 'lowpass' });
   },
+  /** A zombie: a slow, wobbling groan that sinks. */
+  groan: () => {
+    tone({ f: 140, to: 95, dur: 0.7, type: 'sawtooth', vol: 0.08 });
+    tone({ f: 147, to: 90, dur: 0.7, at: 0.05, type: 'triangle', vol: 0.06 });
+    noise({ dur: 0.6, vol: 0.05, freq: 500, to: 250, type: 'lowpass' });
+  },
   /** A big moment's banner: a short bright sting. */
   sting: () => notes([784, 1047, 1319], 0.06, { type: 'square', vol: 0.06 }),
   /** A surprise event starting. */

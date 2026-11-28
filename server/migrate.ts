@@ -73,6 +73,7 @@ export function upgradeGame(game: GameState): GameState {
   g.trick ??= null;
   g.heal ??= null;
   g.dragonStats ??= { points: 0, captures: 0, slain: 0 };
+  g.zombies ??= [];
   g.heroEnding ??= null;
   g.heroBlast ??= null;
   g.charmed ??= [];

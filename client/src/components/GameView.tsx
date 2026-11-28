@@ -9,6 +9,7 @@ import {
   HERO_BACK,
   HERO_TEAM,
   LAUNCH,
+  MAX_ZOMBIES,
   availablePowers,
   distinctMoves,
   freeSquares,
@@ -53,7 +54,14 @@ const POWER_BUTTONS: { choice: PowerChoice; label: string; className: string; ti
     choice: 'superBomb',
     label: '💥 Super bomb',
     className: 'btn danger',
-    title: 'Whoever lands on it blows up, with every piece within three squares ahead or behind. Once a game.',
+    title: 'Whoever lands on it blows up, with every piece within three squares ahead or behind.',
+  },
+  {
+    choice: 'zombie',
+    label: '🧟 Zombie',
+    className: 'btn ghost',
+    title:
+      'A zombie comes in on a random square and goes backwards with every roll, before the dragon. Whoever it stops on goes home and rises as another zombie — yours too. Landing on one knocks it out for +2.',
   },
 ];
 
@@ -402,16 +410,17 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
                 <div className="power-choices">
                   {POWER_BUTTONS.map((b) => {
                     const used = !availablePowers(game).includes(b.choice);
+                    const full = b.choice === 'zombie';
                     return (
                       <button
                         key={b.choice}
                         className={b.className}
                         disabled={used}
                         onClick={() => (b.choice === 'ambush' ? setPickingAmbush(true) : pickPower(b.choice))}
-                        title={used ? 'Already used this game: each bridge and the super bomb can be picked only once' : b.title}
+                        title={used ? (full ? `No room for another zombie: ${MAX_ZOMBIES} at most` : 'Already used this game: each bridge and the ambush can be picked only once') : b.title}
                       >
                         {b.label}
-                        {used ? ' · used' : ''}
+                        {used ? (full ? ' · full' : ' · used') : ''}
                       </button>
                     );
                   })}

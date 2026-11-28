@@ -13,14 +13,24 @@ export function seatName(seats: SeatView[], seat: Seat): string {
 
 /** What the dragon did with a roll: ate someone, left a bomb, or came round and exploded. */
 function dragonText(ev: RollEvent, seats: SeatView[]): string {
-  const d = ev.dragon;
-  if (!d) return '';
-  if (d.exploded) return ' · the dragon 🐉 came full circle and exploded 💥';
   const whose = (e: { seat: Seat; piece: number }) => `${seatName(seats, e.seat)}'s ${e.piece >= HERO ? 'hero' : 'piece'}`;
+  // The zombies go first.
+  const z = ev.zombies;
+  const before: string[] = [];
+  if (z) {
+    if (z.bitten.length) before.push(`a zombie 🧟 bit ${z.bitten.map(whose).join(' and ')}${z.made.length ? ` — ${z.made.length === 1 ? 'one more zombie' : `${z.made.length} more zombies`}` : ''}`);
+    for (const b of z.blown) before.push(`a zombie 🧟 stopped on ${b.owner === null ? "the dragon's" : `${seatName(seats, b.owner)}'s`} ${b.super ? 'super bomb 💥' : 'bomb 💣'} and blew up${b.points ? ` +${b.points}` : ''}`);
+    if (z.turned) before.push('a zombie 🧟 bit the dragon 🐉: a zombie dragon now');
+  }
+  const pre = before.map((b) => ` · ${b}`).join('');
+  const d = ev.dragon;
+  if (!d) return pre;
+  if (d.exploded) return `${pre} · the dragon 🐉 came full circle and exploded 💥`;
   const bits = d.eaten.length ? [`the dragon 🐉 ate ${d.eaten.map(whose).join(' and ')}`] : [];
   for (const g of d.saved ?? []) bits.push(`${seatName(seats, g.seat)}'s ${g.by === 'rider' ? 'dragon rider 🐲' : 'guardian 💂'} went in a piece's place 🛡️`);
   if (d.bomb !== undefined) bits.push(d.superBomb ? 'three sixes: the dragon 🐉 left a super bomb 💥' : 'two sixes: the dragon 🐉 left a bomb 💣');
-  return bits.map((b) => ` · ${b}`).join('');
+  if (d.turned) bits.push('the dragon 🐉 stopped on a zombie 🧟: a zombie dragon now');
+  return pre + bits.map((b) => ` · ${b}`).join('');
 }
 
 function knockOuts(ev: MoveEvent, seats: SeatView[]): string[] {
@@ -30,6 +40,7 @@ function knockOuts(ev: MoveEvent, seats: SeatView[]): string[] {
     const whom = c.piece >= HERO ? `${seatName(seats, c.seat)}'s hero off the board` : `${seatName(seats, c.seat)} back`;
     return `sent ${whom} 💥 +${c.points}${extras.length ? ` (${extras.join(', ')})` : ''}`;
   });
+  for (const z of ev.zombies ?? []) out.push(z.dragon ? `slew the zombie dragon 🐉🧟 +${z.points}` : `knocked out a zombie 🧟 +${z.points}`);
   return out;
 }
 
@@ -98,6 +109,7 @@ export function describe(ev: GameEvent, seats: SeatView[]): string {
     if (ev.choice === 'box') return `${who} picked a magic box 🎁`;
     if (ev.choice === 'safe') return `${who} picked a safe square 🛡`;
     if (ev.choice === 'superBomb') return `${who} picked the super bomb 💥`;
+    if (ev.choice === 'zombie') return ev.square === undefined ? `${who} picked a zombie 🧟, but there was no room for it` : `${who} brought a zombie 🧟 into the game`;
     return `${who} picked a ${ev.choice} bridge ${ev.choice === 'heaven' ? '🌈' : '🔥'}`;
   }
   if (ev.type === 'safe') return `${who} made a square safe 🛡 for two rounds`;

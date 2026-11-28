@@ -233,12 +233,60 @@ function cellsAround(cell: DragonCell, reach: number): DragonCell[] {
   return out;
 }
 
+/** Whether a piece of `seat` at `pos` stands on this cell of the dragon's route. */
+function onCell(cell: DragonCell, seat: Seat, pos: number): boolean {
+  return 'square' in cell ? isOnTrack(pos) && trackIndex(seat, pos) === cell.square : cell.seat === seat && cell.pos === pos;
+}
+
 /** Whether the dragon stands where a piece of `seat` at `pos` stands. */
 function dragonAt(s: GameState, seat: Seat, pos: number): boolean {
   if (!s.dragon) return false;
   const cell = DRAGON_PATH[s.dragon.at];
-  if (!cell) return false;
-  return 'square' in cell ? isOnTrack(pos) && trackIndex(seat, pos) === cell.square : cell.seat === seat && cell.pos === pos;
+  return !!cell && onCell(cell, seat, pos);
+}
+
+const sameCell = (a: DragonCell, b: DragonCell) => ('square' in a ? 'square' in b && a.square === b.square : !('square' in b) && a.seat === b.seat && a.pos === b.pos);
+
+/** Where each track square is along DRAGON_PATH. */
+export const TRACK_AT: readonly number[] = Array.from({ length: TRACK_LEN }, (_, sq) => DRAGON_PATH.findIndex((c) => 'square' in c && c.square === sq));
+
+/**
+ * The cells (along DRAGON_PATH) a zombie at `at` goes through going `steps` back: an ordinary one round the track,
+ * the zombie dragon the dragon's whole route. The last is where it stops.
+ */
+export function zombieWalk(at: number, steps: number, dragon = false): number[] {
+  const out: number[] = [];
+  const cell = DRAGON_PATH[at];
+  for (let k = 1; k <= steps; k++) {
+    if (dragon || !('square' in cell)) out.push((((at - k) % DRAGON_PATH.length) + DRAGON_PATH.length) % DRAGON_PATH.length);
+    else out.push(TRACK_AT[(((cell.square - k) % TRACK_LEN) + TRACK_LEN) % TRACK_LEN]);
+  }
+  return out;
+}
+
+/** The zombies a piece of `seat` landing at `pos` knocks out: an ordinary one pays ZOMBIE_KILL, a zombie dragon DRAGON_PRIZE. */
+function zombieHits(state: GameState, seat: Seat, piece: number, pos: number, atStep: number): ZombieHit[] {
+  const king = isKing(state, piece) || !state.rules.kings;
+  return (state.zombies ?? []).flatMap((z, i) => {
+    if (!onCell(DRAGON_PATH[z.at], seat, pos)) return [];
+    const points = z.dragon ? (king ? DRAGON_PRIZE.king : DRAGON_PRIZE.piece) : ZOMBIE_KILL;
+    return [{ i, at: z.at, atStep, points, ...(z.dragon ? { dragon: true } : {}) }];
+  });
+}
+
+/** The same for a hero or a charmed piece, at an absolute track square. */
+function zombieHitsOn(state: GameState, square: number, atStep: number): ZombieHit[] {
+  return (state.zombies ?? []).flatMap((z, i) => {
+    const cell = DRAGON_PATH[z.at];
+    if (!('square' in cell) || cell.square !== square) return [];
+    return [{ i, at: z.at, atStep, points: z.dragon ? DRAGON_PRIZE.piece : ZOMBIE_KILL, ...(z.dragon ? { dragon: true } : {}) }];
+  });
+}
+
+/** Free track squares with no zombie or dragon on them either: where a zombie or the dragon can come in. */
+function emptySquares(s: GameState): number[] {
+  const taken = new Set([...(s.zombies ?? []), ...(s.dragon ? [s.dragon] : [])].map((z) => DRAGON_PATH[z.at]).flatMap((c) => ('square' in c ? [c.square] : [])));
+  return freeSquares(s).filter((sq) => !taken.has(sq));
 }
 
 /** A magic box. Whoever lands on it first opens it, the owner too. */
@@ -301,15 +349,35 @@ export interface Ambush {
 }
 
 /**
- * What a player picks on a power square. A bridge, a magic box or a safe square is then placed on a square;
- * an ambush names the seat whose home column it opens.
+ * What a player picks on a power square. A bridge, a magic box, a safe square or a super bomb is then placed on a
+ * square; an ambush names the seat whose home column it opens; a zombie comes in on a random free square.
  */
-export type PowerChoice = BridgeKind | 'box' | 'safe' | 'ambush' | 'superBomb';
-export const POWER_CHOICES: readonly PowerChoice[] = ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb'];
+export type PowerChoice = BridgeKind | 'box' | 'safe' | 'ambush' | 'superBomb' | 'zombie';
+export const POWER_CHOICES: readonly PowerChoice[] = ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb', 'zombie'];
 /** Powers that can be picked only once a game: whoever picks one first uses it up for everyone. */
-export const ONCE_POWERS: readonly PowerChoice[] = ['heaven', 'hell', 'ambush', 'superBomb'];
+export const ONCE_POWERS: readonly PowerChoice[] = ['heaven', 'hell', 'ambush'];
 /** What gets put on a square in the 'place' phase. */
-export type Placeable = Exclude<PowerChoice, 'ambush'>;
+export type Placeable = Exclude<PowerChoice, 'ambush' | 'zombie'>;
+
+/**
+ * A zombie, brought in from a power square on a random free track square. It belongs to nobody and goes back along
+ * the board with every roll, as far as the dice says, before the dragon: an ordinary one round the track only,
+ * never up a home column. Where it stops it bites every piece and hero (but on their own safe square): each goes back
+ * to its hangar and a new zombie stands where it stood (up to MAX_ZOMBIES). A bomb where it stops blows it up (paying
+ * the bomb's owner ZOMBIE_KILL); it opens no magic box, and the dragon can't eat it. A zombie and the dragon meeting
+ * makes the dragon a zombie dragon (`dragon`), one at a time: it goes the dragon's whole route backwards, home columns too, sets off
+ * no bomb, and stays until a piece lands on it (DRAGON_PRIZE, as for slaying the dragon); as far as the dragon goes
+ * it's gone, so the next one comes DRAGON_EVERY_ROUNDS later. Landing on an ordinary zombie pays ZOMBIE_KILL. `at`:
+ * where it is along DRAGON_PATH.
+ */
+export interface Zombie {
+  at: number;
+  dragon?: boolean;
+}
+/** Knocking out a zombie, or blowing one up with your bomb. */
+export const ZOMBIE_KILL = 2;
+/** The most zombies on the board at once, zombie dragons too: past that a bite sends the piece home but makes none. */
+export const MAX_ZOMBIES = 8;
 /** How many rounds a safe square lasts. */
 export const SAFE_ROUNDS = 2;
 /** How many rounds an ambush lasts. */
@@ -552,6 +620,8 @@ export interface GameState {
   dragonAt: number;
   /** The dragon's last explosion, numbered so it's shown once: where, what it took (or a vest saved), and who a rider saved. */
   dragonBlast: { n: number; at: number; hit: BlastVictim[]; saved?: HeroSave[] } | null;
+  /** The zombies on the board, zombie dragons too. */
+  zombies: Zombie[];
   /** Each seat's hero on the board. */
   heroes: (Hero | null)[];
   /** The hero kinds each seat picked for the game (empty until it has). */
@@ -697,6 +767,8 @@ export interface MovePlan {
   power?: boolean;
   /** The piece landed on the dragon and slew it, for DRAGON_PRIZE (in points), the king's if `king`. */
   dragon?: { at: number; atStep: number; points: number; king: boolean };
+  /** Zombies it landed on and knocked out (`i`: their place in `zombies`), ZOMBIE_KILL each, a zombie dragon DRAGON_PRIZE. */
+  zombies?: ZombieHit[];
   /**
    * A hero's move. Its `from`, `to` and `path` positions are absolute track squares; `to` is HANGAR when a bomb got
    * it. Launching one goes from HANGAR to HERO_START.
@@ -706,6 +778,28 @@ export interface MovePlan {
   charm?: { seat: Seat; piece: number };
   /** Pieces their guardian kept from being knocked out, knocked out itself instead. */
   heroSaves?: HeroSave[];
+}
+
+export interface ZombieHit {
+  i: number;
+  at: number;
+  atStep: number;
+  points: number;
+  dragon?: boolean;
+}
+
+/** The zombies moving with a roll, before the dragon. Indexes are their places in `zombies` before the roll. */
+export interface ZombieRoll {
+  /** Each zombie's walk back along DRAGON_PATH: where from and to, in `steps` cells. */
+  moves: { from: number; to: number; steps: number; dragon?: boolean }[];
+  /** Pieces and heroes they bit (`by`: the biter), each back to its hangar. */
+  bitten: { seat: Seat; piece: number; from: number; by: number }[];
+  /** The new zombies the bites made, where along DRAGON_PATH. */
+  made: number[];
+  /** Zombies that stopped on a bomb and blew up with it, paying its owner `points`; a super bomb's blast too. */
+  blown: { by: number; square: number; owner: Seat | null; points: number; super?: boolean; blast?: BlastHit[] }[];
+  /** One stopped on the dragon, which is a zombie dragon now. */
+  turned?: boolean;
 }
 
 export interface HeroMove {
@@ -753,6 +847,8 @@ export interface RollEvent {
   bomb?: boolean;
   /** STUCK_TURNS turns in a row lost with nothing out of the hangar. */
   stuck?: boolean;
+  /** The zombies moving with the roll, before the dragon. */
+  zombies?: ZombieRoll;
   /**
    * The dragon moving with the roll: from and to along DRAGON_PATH, in `steps` cells (fewer than the dice when
    * its lap ends there), the pieces it ate where it stopped, the square of a bomb it left there, and whether its
@@ -769,6 +865,8 @@ export interface RollEvent {
     /** The bomb it left is a super bomb: three sixes in a row. */
     superBomb?: boolean;
     exploded?: boolean;
+    /** It stopped on a zombie, and is a zombie dragon now. */
+    turned?: boolean;
   };
 }
 
@@ -778,6 +876,8 @@ export interface PowerEvent {
   choice: PowerChoice;
   /** For an ambush: whose home column it opens. */
   over?: Seat;
+  /** For a zombie: the track square it came in on. */
+  square?: number;
 }
 
 export interface BridgeEvent {
@@ -906,6 +1006,7 @@ export function createGame(active: Seat[], rules: Rules = DEFAULT_RULES, firstTu
     dragon: null,
     dragonAt: 1 + DRAGON_FIRST_ROUNDS * order.length,
     dragonBlast: null,
+    zombies: [],
     heroes: SEATS.map(() => null),
     heroTeams: SEATS.map(() => []),
     heroRest: SEATS.map(() => ({})),
@@ -1232,7 +1333,9 @@ export function planMove(state: GameState, seat: Seat, piece: number, dice: numb
         if (bomb.super) plan.bombed.blast = blastAroundHome(state, bomb.owner, seat, pos, new Set([`${seat}:${piece}`]));
         if (!saved) return 'hangar';
       }
-      return slay(pos) ? 'stay' : 'on';
+      const zombies = zombieHits(state, seat, piece, pos, plan.path.length - 1);
+      if (zombies.length) (plan.zombies ??= []).push(...zombies);
+      return slay(pos) || zombies.length ? 'stay' : 'on';
     }
     const square = trackIndex(seat, pos);
     const atStep = plan.path.length - 1;
@@ -1246,8 +1349,11 @@ export function planMove(state: GameState, seat: Seat, piece: number, dice: numb
       if (bomb.super) plan.bombed.blast = blastAround(state, bomb.owner, square, new Set([...taken, `${seat}:${piece}`]));
       if (!saved) return 'hangar';
     }
-    const knocked = plan.captures.length;
+    const knocked = plan.captures.length + (plan.zombies?.length ?? 0);
     captureAt(pos);
+    // Zombies there are knocked out too, and stop the move like any knock-out.
+    const zombies = zombieHits(state, seat, piece, pos, atStep).filter((z) => !plan.zombies?.some((x) => x.i === z.i));
+    if (zombies.length) (plan.zombies ??= []).push(...zombies);
     // Landing on the dragon slays it, and the piece stops there.
     if (slay(pos)) return 'stay';
     // Anyone's piece opens a box, its owner's included.
@@ -1263,7 +1369,7 @@ export function planMove(state: GameState, seat: Seat, piece: number, dice: numb
       if (blast && !saved) return 'hangar';
       if (outcome === 'freeze') return 'stay';
     }
-    return plan.captures.length > knocked ? 'stay' : 'on';
+    return plan.captures.length + (plan.zombies?.length ?? 0) > knocked ? 'stay' : 'on';
   };
 
   let landed = land(cur);
@@ -1350,6 +1456,7 @@ function finishPlan(plan: MovePlan, to: number, state: GameState): MovePlan {
     plan.captures.reduce((sum, c) => sum + c.points, 0) +
     (to === GOAL ? home : 0) +
     (plan.dragon?.points ?? 0) +
+    (plan.zombies ?? []).reduce((sum, z) => sum + z.points, 0) +
     (plan.box?.outcome === 'plus' ? POINTS.boxBonus : 0) -
     (plan.box?.outcome === 'minus' ? POINTS.boxPenalty : 0);
   return plan;
@@ -1450,6 +1557,8 @@ function planHeroMove(state: GameState, seat: Seat, dice: number, back: boolean,
     }
   } else if (h.kind === 'archer' || h.kind === 'death') {
     plan.captures = knockOutsAt(state, seat, to, taken, h.kills, atStep, (plan.heroSaves ??= []), h.kind === 'death');
+    const zombies = h.kind === 'archer' ? zombieHitsOn(state, to, atStep) : [];
+    if (zombies.length) plan.zombies = zombies;
     if (h.kind === 'death') {
       // Each king it takes brings one of its colour's pieces back from the centre (with kings off, any piece).
       const home = new Map<Seat, number[]>();
@@ -1546,6 +1655,8 @@ function planCharmMove(state: GameState, seat: Seat, move: number, dice: number)
     if (!saved) return finishPlan(plan, HANGAR, state);
   }
   plan.captures = knockOutsAt(state, seat, square, taken, 0, atStep, (plan.heroSaves ??= []));
+  const zombies = zombieHitsOn(state, square, atStep);
+  if (zombies.length) plan.zombies = zombies;
   if (dragonOn(state, square)) {
     const king = !state.rules.kings;
     plan.dragon = { at: state.dragon!.at, atStep, points: king ? DRAGON_PRIZE.king : DRAGON_PRIZE.piece, king };
@@ -1657,7 +1768,7 @@ function newRound(s: GameState, rand: Rand): void {
     s.eventAt = s.turnNo + roundsOf(s, EVENT_EVERY_ROUNDS);
   }
   if (s.rules.dragon && !s.dragon && s.turnNo >= (s.dragonAt ?? 0)) {
-    const free = freeSquares(s);
+    const free = emptySquares(s);
     if (free.length) {
       const square = free[rand(free.length)];
       s.dragon = { at: DRAGON_PATH.findIndex((c) => 'square' in c && c.square === square), moved: 0, sixes: 0 };
@@ -1904,6 +2015,78 @@ function moveDragon(s: GameState, dice: number, event: RollEvent): void {
   }
   // Three in a row is as far as it goes: the count starts over.
   if (d.sixes >= 3) d.sixes = 0;
+  // Stopping on a zombie, it's bitten: a zombie dragon now (one at a time).
+  if (canTurn(s) && (s.zombies ?? []).some((z) => sameCell(DRAGON_PATH[z.at], cell))) {
+    zombify(s);
+    event.dragon.turned = true;
+  }
+}
+
+/** Whether a zombie can turn the dragon: there's one, and no zombie dragon yet. */
+const canTurn = (s: GameState) => !!s.dragon && !(s.zombies ?? []).some((z) => z.dragon);
+
+/** A zombie bit the dragon: it's a zombie dragon where it stands, and as far as the dragon goes it's gone. */
+function zombify(s: GameState): void {
+  (s.zombies ??= []).push({ at: s.dragon!.at, dragon: true });
+  s.dragon = null;
+  s.dragonAt = s.turnNo + roundsOf(s, DRAGON_EVERY_ROUNDS);
+}
+
+/**
+ * The zombies go back along the board as far as the dice says, all at once, then each, in turn, does what it does
+ * where it stops (see Zombie): a bomb blows an ordinary one up; otherwise it bites whoever is there, and turns the
+ * dragon if it's there.
+ */
+function moveZombies(s: GameState, dice: number, event: RollEvent): void {
+  const zs = s.zombies;
+  const roll: ZombieRoll = { moves: [], bitten: [], made: [], blown: [] };
+  for (const z of zs) {
+    const from = z.at;
+    z.at = zombieWalk(z.at, dice, z.dragon).at(-1)!;
+    roll.moves.push({ from, to: z.at, steps: dice, ...(z.dragon ? { dragon: true } : {}) });
+  }
+  const gone = new Set<number>();
+  zs.forEach((z, i) => {
+    const cell = DRAGON_PATH[z.at];
+    const bomb = !z.dragon && 'square' in cell ? s.bombs.find((b) => b.square === cell.square) : undefined;
+    if (bomb) {
+      gone.add(i);
+      s.bombs = s.bombs.filter((b) => b !== bomb);
+      const points = bomb.owner === null ? 0 : ZOMBIE_KILL;
+      if (bomb.owner !== null) s.stats[bomb.owner].points += points;
+      const blown: ZombieRoll['blown'][number] = { by: i, square: bomb.square, owner: bomb.owner, points, ...(bomb.super ? { super: true } : {}) };
+      if (bomb.super) {
+        blown.blast = blastAround(s, bomb.owner, bomb.square, new Set());
+        for (const v of blown.blast) {
+          if (v.saved) {
+            useVest(s, v.seat, v.piece);
+            continue;
+          }
+          if (bomb.owner === null) creditDragon(s, s, v);
+          knockOut(s, v.seat, v.piece);
+          if (bomb.owner !== null && bomb.owner !== v.seat) {
+            s.stats[bomb.owner].captures++;
+            s.stats[bomb.owner].points += v.points;
+          }
+        }
+      }
+      roll.blown.push(blown);
+      return;
+    }
+    for (const v of piecesOn(s, cell)) {
+      if (spared(s, v)) continue;
+      roll.bitten.push({ ...v, by: i });
+      knockOut(s, v.seat, v.piece);
+      // It rises where it stood; one bitten in a home column (by a zombie dragon) at the foot of it.
+      if (zs.length - gone.size + roll.made.length < MAX_ZOMBIES) roll.made.push('square' in cell ? z.at : TRACK_AT[trackIndex(cell.seat, TRACK_LAST)]);
+    }
+    if (canTurn(s) && sameCell(DRAGON_PATH[s.dragon!.at], cell)) {
+      zombify(s);
+      roll.turned = true;
+    }
+  });
+  s.zombies = [...s.zombies.filter((_, i) => !gone.has(i)), ...roll.made.map((at) => ({ at }))];
+  event.zombies = roll;
 }
 
 export function applyRoll(state: GameState, dice: number, rand: Rand = defaultRand): { state: GameState; event: RollEvent } {
@@ -1917,6 +2100,8 @@ export function applyRoll(state: GameState, dice: number, rand: Rand = defaultRa
   const event: RollEvent = { type: 'roll', seat, dice, outcome: 'move', movable: [], penalized: [] };
   // Rolling instead of swapping lets a trickster's chance go.
   if (s.trick?.by === seat) s.trick = null;
+  // The zombies go first, then the dragon, then the player.
+  if (s.zombies?.length) moveZombies(s, dice, event);
   if (s.dragon) moveDragon(s, dice, event);
 
   if (dice === 6) {
@@ -2014,6 +2199,16 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
     if (fooled) s.trick = { by: fooled.seat, seat: ps, piece: pp };
   }
   if (plan.bridge) s.bridges = s.bridges.filter((b) => b.square !== plan.bridge!.square);
+  if (plan.zombies?.length) {
+    const hit = new Set(plan.zombies.map((z) => z.i));
+    s.zombies = (s.zombies ?? []).filter((_, i) => !hit.has(i));
+    // A zombie dragon slain counts as slaying the dragon.
+    for (const z of plan.zombies) {
+      if (!z.dragon) continue;
+      (s.dragonStats ??= { points: 0, captures: 0, slain: 0 }).slain++;
+      s.stats[seat].dragons = (s.stats[seat].dragons ?? 0) + 1;
+    }
+  }
   if (plan.dragon) {
     // Whoever slays it, a king too, another comes later.
     s.dragon = null;
@@ -2359,9 +2554,9 @@ export function applyVest(state: GameState, piece: number, rand: Rand = defaultR
   return { state: s, event };
 }
 
-/** The powers the player on a power square may pick: all but the once-a-game ones already used. */
+/** The powers the player on a power square may pick: all but the once-a-game ones already used, and a zombie only while there's room for one. */
 export function availablePowers(state: GameState): PowerChoice[] {
-  return POWER_CHOICES.filter((c) => !(ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)));
+  return POWER_CHOICES.filter((c) => !(ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)) && (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES));
 }
 
 /** Who an ambush may be built over: the other players still playing. */
@@ -2381,6 +2576,16 @@ export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = d
   s.seq++;
   if (ONCE_POWERS.includes(choice)) (s.usedPowers ??= []).push(choice);
   const event: PowerEvent = { type: 'power', seat: s.turn, choice };
+  if (choice === 'zombie') {
+    // It comes in on a random free square, like the dragon.
+    const free = emptySquares(s);
+    if (free.length) {
+      event.square = free[rand(free.length)];
+      (s.zombies ??= []).push({ at: TRACK_AT[event.square] });
+    }
+    resumeAfterPower(s, rand);
+    return { state: s, event };
+  }
   if (choice === 'ambush') {
     if (over === undefined || !ambushTargets(state).includes(over)) throw new RuleError('Pick another player for the ambush');
     s.ambush = { over, owner: s.turn, until: holdUntil(s, AMBUSH_ROUNDS) };

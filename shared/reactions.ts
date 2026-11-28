@@ -1,7 +1,7 @@
 import { GOAL, type Seat } from './board.ts';
 import { HERO, blastOf, type GameEvent, type Rand } from './rules.ts';
 import { EARLY_UNTIL } from './scoring.ts';
-import { ROLL_MS, arrivalAt, blastAt, boxOpenAt, captureAt, dragonStopsAt } from './timing.ts';
+import { ROLL_MS, arrivalAt, blastAt, boxOpenAt, captureAt, dragonStopsAt, zombiesStopAt } from './timing.ts';
 
 // Reactions are short GIFs shown over a player's hangar after a big moment, picked at random:
 //   happy — one of your pieces reaches the centre, or you knock out (or bomb) a piece past the middle of its route,
@@ -158,7 +158,8 @@ export function reactionsFor(ev: GameEvent, pick: (group: ReactionGroup) => stri
   };
   // A third six is bad luck: sad as soon as the dice stops.
   if (ev.type === 'roll' && (ev.outcome === 'penalty' || ev.outcome === 'forfeit')) show(ev.seat, 'sad', ROLL_MS);
-  // The dragon eating a piece is bad luck too.
+  // A zombie's bite, or the dragon eating a piece, is bad luck too.
+  if (ev.type === 'roll') for (const e of ev.zombies?.bitten ?? []) show(e.seat, 'sad', zombiesStopAt(ev));
   if (ev.type === 'roll') for (const e of ev.dragon?.eaten ?? []) show(e.seat, 'sad', dragonStopsAt(ev));
   // So is a third lost turn in a row with everything still in the hangar.
   if (ev.type === 'roll' && ev.stuck) show(ev.seat, 'sad', ROLL_MS);

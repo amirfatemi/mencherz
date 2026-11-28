@@ -3553,3 +3553,30 @@ svg.board {
 .hero-role-head .pill {
   margin-inline-start: auto;
 }
+
+/* Zombies: a sickly green aura, a slow sway. */
+.zombie-body {
+  filter: drop-shadow(0 3px 4px rgba(27, 60, 10, 0.45));
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: zombie-sway 1.4s ease-in-out infinite alternate;
+}
+@keyframes zombie-sway {
+  from { transform: rotate(-6deg); }
+  to { transform: rotate(6deg); }
+}
+.zombie-aura {
+  fill: rgba(124, 179, 66, 0.35);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: power-pulse 1.1s ease-in-out infinite alternate;
+}
+.zombie-dragon .zombie-aura {
+  fill: rgba(85, 139, 47, 0.5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .zombie-body,
+  .zombie-aura {
+    animation: none;
+  }
+}

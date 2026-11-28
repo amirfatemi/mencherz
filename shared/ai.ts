@@ -16,8 +16,10 @@ import {
   type Seat,
 } from './board.ts';
 import {
+  DRAGON_PATH,
   SUPER_BOMB_REACH,
   availablePowers,
+  zombieWalk,
   ambushTargets,
   asSeen,
   HERO_BOX,
@@ -77,7 +79,7 @@ const PLAIN: Style = { first: 'hits', hunt: 1, race: 1, chase: 0, careful: false
 const STYLES: Record<BotPersona, Style> = {
   ares: { ...PLAIN, hunt: 1.8, race: 0.6, chase: 8, launch: 3, powers: { ambush: 1.6, hell: 1.4 }, heroes: ['archer', 'death', 'thief'] },
   apollo: { ...PLAIN, first: 'homes', hunt: 0.6, race: 1.5, boxRisk: 2, launch: -3, powers: { heaven: 1.6, safe: 1.6 }, heroes: ['healer', 'guardian', 'frost'] },
-  poseidon: { ...PLAIN, power: 3, boxRisk: 0.3, powers: { superBomb: 2, hell: 1.6, box: 2.5 }, heroes: ['engineer', 'jester', 'thief'] },
+  poseidon: { ...PLAIN, power: 3, boxRisk: 0.3, powers: { superBomb: 2, hell: 1.6, box: 2.5, zombie: 4 }, heroes: ['engineer', 'jester', 'thief'] },
   athena: { ...PLAIN, careful: true, heroes: ['wizard', 'trickster', 'guardian'] },
 };
 const styleOf = (persona?: BotPersona) => (persona ? STYLES[persona] : PLAIN);
@@ -101,6 +103,11 @@ export function threatTo(state: GameState, seat: Seat, piece: number): number {
       }
     });
     safe *= 1 - hits.size / 6;
+  }
+  // A zombie that one roll, anyone's, takes back onto it.
+  const sq = trackIndex(seat, pos);
+  for (const z of state.zombies ?? []) {
+    if (zombieWalk(z.at, 6, z.dragon).some((at) => { const c = DRAGON_PATH[at]; return 'square' in c && c.square === sq; })) safe *= 5 / 6;
   }
   return 1 - safe;
 }
@@ -159,6 +166,8 @@ function score(state: GameState, plan: MovePlan, careful: boolean, style: Style 
   let s = (value(plan.to) - value(plan.from)) * style.race;
   if (plan.from === HANGAR) s += 9 - onBoard * 2;
   for (const c of plan.captures) s += (12 + value(along(c.seat, c.from)) * 0.6) * style.hunt;
+  // A zombie out of the way, a zombie dragon more so.
+  for (const z of plan.zombies ?? []) s += (z.dragon ? 16 : 6) * style.hunt;
   if (plan.to === GOAL) s += 18 * style.race;
   if (plan.from < HOME_FIRST && plan.to >= HOME_FIRST) s += 6 * style.race;
   if (plan.path.some((p) => p.kind === 'bounce')) s -= 4;
@@ -377,6 +386,10 @@ export function choosePower(state: GameState, level: BotLevel, rand: () => numbe
   ];
   if (ambush) options.push({ pick: { choice: 'ambush', over: ambush.over }, value: ambush.value });
   options.push({ pick: { choice: 'superBomb' }, value: superBombPlan(state)?.value ?? 0 });
+  // A zombie bites anyone, the bot's own pieces too: worth it with more of the others' pieces out than its own.
+  const out = (seat: Seat) => state.pieces[seat].filter((p) => isOnTrack(p)).length;
+  const others = state.active.filter((x) => x !== state.turn && !state.ranking.includes(x)).reduce((n: number, x) => n + out(x), 0);
+  options.push({ pick: { choice: 'zombie' }, value: Math.max(0, 2 + others - out(state.turn) * 1.5) });
   // Its character's favourites count for more.
   const likes = styleOf(persona).powers;
   for (const o of options) o.value *= likes[o.pick.choice] ?? 1;

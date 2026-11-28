@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { COLOR_HEX, PIECES_PER_SEAT, type Seat } from '../../../shared/board.ts';
 import { BOT_ICONS, BOT_NAMES, BOT_STYLES, DRAGON_NAME, type SeatView } from '../../../shared/protocol.ts';
-import { DRAGON_PATH, type GameEvent, type GameState } from '../../../shared/rules.ts';
+import { DRAGON_PATH, DRAGON_PRIZE, ZOMBIE_KILL, type GameEvent, type GameState } from '../../../shared/rules.ts';
 import { EARLY_UNTIL, KING, LATE_FROM, POINTS, REVENGE, killStreakBonus } from '../../../shared/scoring.ts';
 import { describe, seatName } from '../events.ts';
 
@@ -78,6 +78,7 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
       </td>
     </tr>
   );
+  const zombies = (game.zombies ?? []).length;
   const last = events.at(-1);
   // Who just scored: the mover, and the owner of a bomb that went off.
   const gains = new Map<Seat, number>();
@@ -99,11 +100,17 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
         </span>
       </div>
       {/* The surprise event has its own card (EventCard). */}
-      {(game.dragon || (game.rules.bounty && game.bounty)) && game.phase !== 'over' && (
+      {(game.dragon || zombies > 0 || (game.rules.bounty && game.bounty)) && game.phase !== 'over' && (
         <div className="scoreboard-chips">
           {game.dragon && (
             <span className="pill" title="Squares until it has been round the board and explodes">
               🐉 Dragon · {DRAGON_PATH.length - game.dragon.moved} squares left
+            </span>
+          )}
+          {zombies > 0 && (
+            <span className="pill" title="Zombies on the board: they go backwards with every roll, and whoever they stop on goes home and rises as another">
+              🧟 {zombies} {zombies === 1 ? 'zombie' : 'zombies'}
+              {game.zombies.some((z) => z.dragon) ? ' · 🐉 zombie dragon' : ''}
             </span>
           )}
           {game.rules.bounty && game.bounty && (
@@ -206,6 +213,10 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
           <li>No single knock-out is worth more than {POINTS.firstHome}</li>
           <li>
             🎁 A magic box with points: <b>+{POINTS.boxBonus}</b> or <b>−{POINTS.boxPenalty}</b>
+          </li>
+          <li>
+            🧟 Knock out a zombie, or blow one up with your bomb: <b>+{ZOMBIE_KILL}</b>; the zombie dragon: <b>+{DRAGON_PRIZE.king}</b> with a king, <b>+{DRAGON_PRIZE.piece}</b>{' '}
+            with any other piece
           </li>
         </ul>
       </details>

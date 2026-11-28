@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GOAL, HANGAR, HANGAR_CENTERS, HANGAR_SLOTS, TRACK_CELLS, squarePoint, type Point, type Seat } from '../../shared/board.ts';
 import type { RoomUpdate, RoomView } from '../../shared/protocol.ts';
 import { REACTION_MS } from '../../shared/reactions.ts';
-import { CHARM, EVENT_ROUNDS, HERO, blastOf, charmOf, type BoxHit, type MoveEvent, type RollEvent, type StepKind, type TrickEvent } from '../../shared/rules.ts';
+import { CHARM, EVENT_ROUNDS, HERO, blastOf, charmOf, zombieWalk, type BoxHit, type MoveEvent, type RollEvent, type StepKind, type TrickEvent } from '../../shared/rules.ts';
 import type { Bomb, GameState, WorldEventKind } from '../../shared/rules.ts';
 import { POINTS, killStreakName } from '../../shared/scoring.ts';
 import {
@@ -23,6 +23,7 @@ import {
   captureAt,
   settledAt,
   stepEnd,
+  zombieMs,
 } from '../../shared/timing.ts';
 import { dragonPoint, heading, lerpAngle, movePoint, restHeading } from './geometry.ts';
 import { HERO_LOOK } from './heroes.ts';
@@ -35,6 +36,8 @@ export interface AnimPiece extends Point {
   /** 0..1 hop height. */
   lift: number;
   spin: number;
+  /** Gone from the board from here on (a zombie knocked out or blown up), before the new state shows. */
+  gone?: boolean;
 }
 
 /** A score that floats up from the board for a moment. */
@@ -102,6 +105,8 @@ function moveBanner(ev: MoveEvent): { at: number; text: string; tone: Banner['to
   if (king) return { at: captureAt(ev, king), text: '👑 KING DOWN!', tone: 'kill', slow: true };
   const revenge = ev.captures.find((c) => c.revenge);
   if (revenge) return { at: captureAt(ev, revenge), text: '⚔️ انتقام!', tone: 'kill', slow: true };
+  const zd = ev.zombies?.find((z) => z.dragon);
+  if (zd) return { at: stepEnd(ev, zd.atStep), text: `🐉🧟 زامبی‌اژدها شکار شد! +${zd.points}`, tone: 'gold', slow: false };
   if (ev.dragon) {
     const killer = ev.hero ? `${HERO_LOOK[ev.hero.kind].face} ${HERO_LOOK[ev.hero.kind].fa}` : '👑 پادشاه';
     const text = ev.dragon.king || ev.hero?.kind === 'rider' ? `${killer} اژدها را کشت! +${ev.dragon.points}` : `🐉 اژدها شکار شد! +${ev.dragon.points}`;
@@ -124,6 +129,54 @@ function moveBanner(ev: MoveEvent): { at: number; text: string; tone: Banner['to
   const bounty = ev.captures.find((c) => c.bounty);
   if (bounty) return { at: captureAt(ev, bounty), text: `🎯 جایزه گرفت! +${bounty.bounty}`, tone: 'gold', slow: false };
   return null;
+}
+
+/**
+ * The zombies shambling back with a roll, all at once, once the dice has shown its number for a moment; then the
+ * pieces they bit flying home, and those that stopped on a bomb going up with it.
+ */
+function zombieTimeline(ev: RollEvent): Timeline {
+  const z = ev.zombies!;
+  const tl: Timeline = { motions: [], booms: [], total: 0 };
+  let end = DRAGON_PAUSE_MS;
+  z.moves.forEach((m, i) => {
+    const cells = [m.from, ...zombieWalk(m.from, m.steps, m.dragon)];
+    const segments: Segment[] = [{ from: dragonPoint(m.from), to: dragonPoint(m.from), start: 0, dur: DRAGON_PAUSE_MS, kind: 'step' }];
+    for (let k = 0; k < m.steps; k++) {
+      segments.push({ from: dragonPoint(cells[k]), to: dragonPoint(cells[k + 1]), start: DRAGON_PAUSE_MS + k * STEP_MS.step, dur: STEP_MS.step, kind: 'step' });
+    }
+    end = Math.max(end, DRAGON_PAUSE_MS + m.steps * STEP_MS.step);
+    tl.motions.push({ key: `zombie:${i}`, startAngle: 0, segments });
+  });
+  tl.total = end;
+  for (const b of z.bitten) {
+    tl.motions.push(returnHome(b.seat, b.piece, b.from, end));
+    tl.booms.push({ at: movePoint(b.seat, b.piece, b.from), start: end });
+    tl.total = end + CAPTURE_MS;
+  }
+  for (const b of z.blown) {
+    tl.booms.push({ at: squarePoint(b.square), start: end });
+    tl.motions[b.by].goneAt = end;
+    for (const v of b.blast ?? []) {
+      if (v.saved) continue;
+      tl.motions.push(returnHome(v.seat, v.piece, v.from, end));
+      tl.booms.push({ at: movePoint(v.seat, v.piece, v.from), start: end });
+    }
+    tl.total = end + CAPTURE_MS;
+  }
+  return tl;
+}
+
+/** One timeline after another: `b` starts `after` ms in, `a`'s pieces holding where it left them. */
+function then(a: Timeline | null, b: Timeline | null, after: number): Timeline | null {
+  if (!a || !b) return a ?? b;
+  const later = (t: Timeline): Timeline => ({
+    motions: t.motions.map((m) => ({ ...m, ...(m.goneAt !== undefined ? { goneAt: m.goneAt + after } : {}), segments: m.segments.map((s) => ({ ...s, start: s.start + after })) })),
+    booms: t.booms.map((x) => ({ ...x, start: x.start + after })),
+    total: t.total + after,
+  });
+  const c = later(b);
+  return { motions: [...a.motions, ...c.motions], booms: [...a.booms, ...c.booms], total: Math.max(a.total, c.total) };
 }
 
 /**
@@ -199,6 +252,8 @@ interface Motion {
   /** Heading before the first segment, so turns ease in instead of snapping. */
   startAngle: number;
   segments: Segment[];
+  /** When it disappears, if it does. */
+  goneAt?: number;
 }
 
 interface Timeline {
@@ -251,6 +306,7 @@ function scoreMoments(ev: MoveEvent, cinematic: boolean): ScoreMoment[] {
     if (hero.stolen.length) out.push({ at: TRACK_CELLS[ev.to], delay: arrivalAt(ev), text: `💰 +${took}`, seat: ev.seat });
   }
   for (const g of ev.heroSaves ?? []) out.push({ at: TRACK_CELLS[g.square], delay: arrivalAt(ev), text: '🛡️', seat: g.seat });
+  for (const z of ev.zombies ?? []) out.push({ at: dragonPoint(z.at), delay: stepEnd(ev, z.atStep), text: `${z.dragon ? '🐉' : ''}🧟 +${z.points}`, seat: ev.seat, big: !!z.dragon });
   for (const v of ev.hero?.charmed ?? []) out.push({ at: movePoint(v.seat, v.piece, v.from), delay: arrivalAt(ev), text: '🪄', seat: ev.seat });
   const b = ev.bombed;
   if (b) {
@@ -313,6 +369,14 @@ function moveTimeline(ev: MoveEvent): Timeline {
     const start = captureAt(ev, c);
     tl.motions.push(returnHome(c.seat, c.piece, c.from, start));
     tl.booms.push({ at: movePoint(c.seat, c.piece, c.from), start });
+    tl.total = Math.max(tl.total, start + CAPTURE_MS);
+  }
+  // Zombies knocked out vanish in a puff where they stood.
+  for (const z of ev.zombies ?? []) {
+    const start = stepEnd(ev, z.atStep);
+    const p = dragonPoint(z.at);
+    tl.motions.push({ key: `zombie:${z.i}`, startAngle: 0, segments: [{ from: p, to: p, start, dur: 1, kind: 'step' }], goneAt: start });
+    tl.booms.push({ at: p, start });
     tl.total = Math.max(tl.total, start + CAPTURE_MS);
   }
   const blast = blastOf(ev);
@@ -384,6 +448,7 @@ function frameAt(tl: Timeline, t: number): AnimFrame {
       scale: 1 + hop.grow * arc,
       lift: hop.lift * arc,
       spin: seg.kind === 'capture' ? 540 * e : 0,
+      ...(m.goneAt !== undefined && t >= m.goneAt ? { gone: true } : {}),
     });
   }
   const effects = tl.booms
@@ -405,6 +470,7 @@ function moveSounds(ev: MoveEvent): { at: number; play: () => void }[] {
     else out.push({ at: end, play: sfx.step });
   });
   for (const c of ev.captures) out.push({ at: captureAt(ev, c), play: (c.streak ?? 1) >= 2 ? sfx.streak : sfx.hit });
+  for (const z of ev.zombies ?? []) out.push({ at: stepEnd(ev, z.atStep), play: sfx.hit });
   if (blastOf(ev) || ev.bombed?.blast?.some((v) => !v.saved)) out.push({ at: blastOf(ev) ? blastAt(ev) : stepEnd(ev, ev.bombed!.atStep), play: sfx.boom });
   if (ev.bombed?.saved) out.push({ at: stepEnd(ev, ev.bombed.atStep), play: sfx.good });
   const box = ev.box;
@@ -576,11 +642,29 @@ export function useRoomStream(code: string) {
             setLanded(true);
             if (ev.outcome === 'penalty' || ev.outcome === 'forfeit') sfx.bad();
             else sfx.land();
+            // The zombies go first, then the dragon, then the player.
+            const z = ev.zombies;
+            const zMs = z ? zombieMs(ev) : 0;
+            if (z) {
+              const stop = (DRAGON_PAUSE_MS + Math.max(0, ...z.moves.map((m) => m.steps)) * STEP_MS.step) / speed;
+              setTimeout(() => alive.current && sfx.groan(), DRAGON_PAUSE_MS / speed);
+              if (z.bitten.length) setTimeout(() => alive.current && sfx.hit(), stop);
+              if (z.blown.length) setTimeout(() => alive.current && sfx.boom(), stop);
+              const count = u.room.game?.zombies?.length ?? 0;
+              const text = z.turned
+                ? '🐉🧟 زامبی اژدها را گاز گرفت! حالا زامبی‌اژدهاست'
+                : z.bitten.length
+                  ? `🧟 زامبی گاز گرفت! حالا ${count.toLocaleString('fa-IR')} زامبی داریم`
+                  : z.blown.length
+                    ? '🧟💥 زامبی روی بمب منفجر شد!'
+                    : null;
+              if (text && !skip) setTimeout(() => alive.current && showBanner(text, z.turned || z.bitten.length ? 'kill' : 'gold'), stop);
+            }
             const d = ev.dragon;
             if (d) {
               // The number shows first; then the dragon goes as far as it says.
-              const stops = (DRAGON_PAUSE_MS + d.steps * STEP_MS.step) / speed;
-              setTimeout(() => alive.current && sfx.roar(), DRAGON_PAUSE_MS / speed);
+              const stops = (zMs + DRAGON_PAUSE_MS + d.steps * STEP_MS.step) / speed;
+              setTimeout(() => alive.current && sfx.roar(), (zMs + DRAGON_PAUSE_MS) / speed);
               if (d.eaten.length) setTimeout(() => alive.current && sfx.hit(), stops);
               if (d.saved?.length && !skip) {
                 const who = d.saved[0].by === 'rider' ? '🐲 اژدهاسوار' : '💂 نگهبان';
@@ -593,8 +677,16 @@ export function useRoomStream(code: string) {
                   showBanner(d.superBomb ? '🐉💥 سه شیش پشت هم! اژدها ابر بمب گذاشت' : '🐉💣 دو شیش پشت هم! اژدها بمب گذاشت', 'kill');
                 }, stops);
               }
-              await play(dragonTimeline(ev), speed);
+              if (d.turned && !skip) {
+                setTimeout(() => {
+                  if (!alive.current) return;
+                  sfx.groan();
+                  showBanner('🐉🧟 اژدها روی زامبی رفت و زامبی‌اژدها شد!', 'kill');
+                }, stops + (d.bomb !== undefined ? 1200 / speed : 0));
+              }
             }
+            const walks = then(z ? zombieTimeline(ev) : null, d ? dragonTimeline(ev) : null, zMs);
+            if (walks) await play(walks, speed);
             if (ev.penalized.length) await play(penaltyTimeline(ev), speed);
             if (ev.outcome === 'pass') {
               // Show the turn moving on, but keep the number up (and, with a bot about, the next player waiting).
@@ -611,6 +703,10 @@ export function useRoomStream(code: string) {
             }
           } else if (ev.type === 'power' || ev.type === 'vest') {
             (ev.type === 'power' ? sfx.power : sfx.good)();
+            if (ev.type === 'power' && ev.choice === 'zombie' && ev.square !== undefined && !skip) {
+              sfx.groan();
+              showBanner('🧟 یک زامبی وارد بازی شد! عقب‌عقب می‌آید', 'event');
+            }
             await explode();
             commit(u.room);
             announce();
