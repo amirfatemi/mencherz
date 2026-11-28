@@ -57,6 +57,11 @@ export const REACTIONS: readonly Reaction[] = [
   giphy('happy', 'tYOua4ANXURi2U0mfy', 200),
   giphy('happy', 'lOIMluzusAVyW83Pmb', 200),
   giphy('happy', 'DolB5da1N4zKv9IjdU', 200),
+  giphy('happy', 'c99rjPBRUzgavvkZ9k', 200),
+  giphy('happy', 'ybnrXkdf8jAxIkMuwr', 250),
+  giphy('happy', 'g8DL8WFUXAwv9V0Nqw', 150),
+  giphy('happy', 'lZcLNLDNxn224', 146),
+  giphy('happy', 'WkU8CPfNvBg49fgBnb', 200),
 
   giphy('sad', 'l1J9u3TZfpmeDLkD6', 230),
   giphy('sad', '3ohs81rDuEz9ioJzAA', 150),
@@ -106,6 +111,17 @@ export const REACTIONS: readonly Reaction[] = [
   giphy('sad', '4qx6IRdg26uZ3MTtRn', 112),
   giphy('sad', 'p8Uw3hzdAE2dO', 196),
   giphy('sad', 'IgQzt72HUJHgkm3XbW', 250),
+  giphy('sad', 'pPhyAv5t9V8djyRFJH', 146),
+  giphy('sad', 'BIN2S0sgQwdeE', 200),
+  giphy('sad', 'VywjKLbM7bU3e', 128),
+  giphy('sad', 'yMyWHdM113D8SlP3IH', 200),
+  giphy('sad', '3o9bJX4O9ShW1L32eY', 200),
+  giphy('sad', 'l49K2rm0Hjg7PmbUA', 150),
+  giphy('sad', 'jp9K9GWSV4BYHgOUY6', 166),
+  giphy('sad', 'gIApeHTDn6PA0c4ZhB', 166),
+  giphy('sad', 'l0QlzigWRYmqSoYr5F', 150),
+  giphy('sad', 'AAsj7jdrHjtp6', 200),
+  giphy('sad', 'JSWu7FReUWYvVbOfEs', 212),
 ];
 
 export const REACTION_BY_ID = new Map(REACTIONS.map((r) => [r.id, r]));
