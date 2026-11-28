@@ -51,6 +51,7 @@ import {
   LAUNCH,
   SUPER_BOMB_REACH,
   ZOMBIE_KILL,
+  ZOMBIE_LIFE,
   asSeen,
   charmMove,
   charmedBy,
@@ -513,14 +514,14 @@ function DragonIcon({ x, y, left }: { x: number; y: number; left: number }) {
  * A zombie, going back along the board with every roll, with how many stand together; the zombie dragon (a dragon
  * a zombie bit) bigger, sickly green, with a zombie badge.
  */
-function ZombieIcon({ x, y, dragon, count, lift = 0 }: { x: number; y: number; dragon?: boolean; count: number; lift?: number }) {
+function ZombieIcon({ x, y, dragon, count, left, lift = 0 }: { x: number; y: number; dragon?: boolean; count: number; left?: number; lift?: number }) {
   const r = dragon ? CELL * 0.56 : CELL * 0.42;
   return (
     <g className={`zombie${dragon ? ' zombie-dragon' : ''}`} transform={`translate(${x} ${y - lift * CELL * 0.3})`} pointerEvents="none">
       <title>
         {dragon
           ? `The zombie dragon — a dragon a zombie bit. It goes back along the dragon's route with every roll, home columns too, and bites what it stops on: each one bitten goes home and rises as a zombie. It stays until a piece lands on it: your king gets +${DRAGON_PRIZE.king}, any other piece +${DRAGON_PRIZE.piece}.`
-          : `A zombie — it goes back round the track with every roll, before the dragon, and bites what it stops on: each one bitten goes home and rises as a zombie. Land on it for +${ZOMBIE_KILL}; a bomb blows it up.`}
+          : `A zombie — it goes back round the track with every roll, before the dragon, and bites what it stops on: each one bitten goes home and rises as a zombie on a random square. Land on it for +${ZOMBIE_KILL}; a bomb blows it up. ${left ?? ZOMBIE_LIFE} squares until it has been round the board and crumbles.`}
       </title>
       <g className="zombie-body">
         <circle r={r * 1.18} className="zombie-aura" />
@@ -1188,7 +1189,7 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
           if (!a && all.some((o, j) => j < i && still(j) && !o.dragon && !z.dragon && o.at === z.at)) return null;
           const count = a || z.dragon ? 1 : all.filter((o, j) => still(j) && !o.dragon && o.at === z.at).length;
           const p = toPx(a ?? dragonPoint(z.at), rot);
-          return <ZombieIcon key={`zombie${i}`} x={p.x} y={p.y} dragon={z.dragon} count={count} lift={a?.lift} />;
+          return <ZombieIcon key={`zombie${i}`} x={p.x} y={p.y} dragon={z.dragon} count={count} left={z.left} lift={a?.lift} />;
         })}
 
         {/* A light tint for the dark night, a haze for fog. */}

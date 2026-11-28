@@ -154,6 +154,13 @@ function zombieTimeline(ev: RollEvent): Timeline {
     tl.booms.push({ at: movePoint(b.seat, b.piece, b.from), start: end });
     tl.total = end + CAPTURE_MS;
   }
+  // Those whose lap is done crumble where they stopped; each new one rises in a puff on its own square.
+  for (const i of z.crumbled ?? []) {
+    tl.booms.push({ at: dragonPoint(z.moves[i].to), start: end });
+    tl.motions[i].goneAt = end;
+    tl.total = Math.max(tl.total, end + CAPTURE_MS);
+  }
+  for (const at of z.made) tl.booms.push({ at: dragonPoint(at), start: end + CAPTURE_MS / 2 });
   for (const b of z.blown) {
     tl.booms.push({ at: squarePoint(b.square), start: end });
     tl.motions[b.by].goneAt = end;

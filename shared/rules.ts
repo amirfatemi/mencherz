@@ -363,17 +363,21 @@ export type Placeable = Exclude<PowerChoice, 'ambush' | 'zombie'>;
  * A zombie, brought in from a power square on a random free track square. It belongs to nobody and goes back along
  * the board with every roll, as far as the dice says, before the dragon: an ordinary one round the track only,
  * never up a home column. Where it stops it bites every piece and hero (but on their own safe square): each goes back
- * to its hangar and a new zombie stands where it stood (up to MAX_ZOMBIES). A bomb where it stops blows it up (paying
- * the bomb's owner ZOMBIE_KILL); it opens no magic box, and the dragon can't eat it. A zombie and the dragon meeting
- * makes the dragon a zombie dragon (`dragon`), one at a time: it goes the dragon's whole route backwards, home columns too, sets off
- * no bomb, and stays until a piece lands on it (DRAGON_PRIZE, as for slaying the dragon); as far as the dragon goes
- * it's gone, so the next one comes DRAGON_EVERY_ROUNDS later. Landing on an ordinary zombie pays ZOMBIE_KILL. `at`:
- * where it is along DRAGON_PATH.
+ * to its hangar and rises as a new zombie of its own on a random free track square, never with another zombie (up
+ * to MAX_ZOMBIES). A bomb where it stops blows it up (paying the bomb's owner ZOMBIE_KILL); it opens no magic box,
+ * and the dragon can't eat it. A zombie and the dragon meeting makes the dragon a zombie dragon (`dragon`), one at a
+ * time: it goes the dragon's whole route backwards, home columns too, sets off no bomb, and stays until a piece lands
+ * on it (DRAGON_PRIZE, as for slaying the dragon); as far as the dragon goes it's gone, so the next one comes
+ * DRAGON_EVERY_ROUNDS later. Landing on an ordinary zombie pays ZOMBIE_KILL. `at`: where it is along DRAGON_PATH.
  */
 export interface Zombie {
   at: number;
   dragon?: boolean;
+  /** Squares an ordinary zombie has left to go (ZOMBIE_LIFE when it rises); when they run out it crumbles. */
+  left?: number;
 }
+/** How far an ordinary zombie goes before it crumbles: once round the track. The zombie dragon stays until slain. */
+export const ZOMBIE_LIFE = TRACK_LEN;
 /** Knocking out a zombie, or blowing one up with your bomb. */
 export const ZOMBIE_KILL = 2;
 /** The most zombies on the board at once, zombie dragons too: past that a bite sends the piece home but makes none. */
@@ -794,12 +798,14 @@ export interface ZombieRoll {
   moves: { from: number; to: number; steps: number; dragon?: boolean }[];
   /** Pieces and heroes they bit (`by`: the biter), each back to its hangar. */
   bitten: { seat: Seat; piece: number; from: number; by: number }[];
-  /** The new zombies the bites made, where along DRAGON_PATH. */
+  /** The new zombies the bites made, each on a random free track square: where along DRAGON_PATH. */
   made: number[];
   /** Zombies that stopped on a bomb and blew up with it, paying its owner `points`; a super bomb's blast too. */
   blown: { by: number; square: number; owner: Seat | null; points: number; super?: boolean; blast?: BlastHit[] }[];
   /** One stopped on the dragon, which is a zombie dragon now. */
   turned?: boolean;
+  /** Ordinary zombies whose lap is done: they crumbled where they stopped. */
+  crumbled?: number[];
 }
 
 export interface HeroMove {
@@ -2037,16 +2043,21 @@ function zombify(s: GameState): void {
  * where it stops (see Zombie): a bomb blows an ordinary one up; otherwise it bites whoever is there, and turns the
  * dragon if it's there.
  */
-function moveZombies(s: GameState, dice: number, event: RollEvent): void {
+function moveZombies(s: GameState, dice: number, event: RollEvent, rand: Rand): void {
   const zs = s.zombies;
   const roll: ZombieRoll = { moves: [], bitten: [], made: [], blown: [] };
-  for (const z of zs) {
-    const from = z.at;
-    z.at = zombieWalk(z.at, dice, z.dragon).at(-1)!;
-    roll.moves.push({ from, to: z.at, steps: dice, ...(z.dragon ? { dragon: true } : {}) });
-  }
+  let births = 0;
   const gone = new Set<number>();
   zs.forEach((z, i) => {
+    const from = z.at;
+    // An ordinary zombie goes no further than its life has left; at its end it crumbles, after its last bite.
+    const steps = z.dragon ? dice : Math.min(dice, z.left ?? ZOMBIE_LIFE);
+    if (!z.dragon) z.left = (z.left ?? ZOMBIE_LIFE) - steps;
+    z.at = zombieWalk(z.at, steps, z.dragon).at(-1) ?? z.at;
+    roll.moves.push({ from, to: z.at, steps, ...(z.dragon ? { dragon: true } : {}) });
+  });
+  zs.forEach((z, i) => {
+    if (i >= roll.moves.length) return;
     const cell = DRAGON_PATH[z.at];
     const bomb = !z.dragon && 'square' in cell ? s.bombs.find((b) => b.square === cell.square) : undefined;
     if (bomb) {
@@ -2077,15 +2088,26 @@ function moveZombies(s: GameState, dice: number, event: RollEvent): void {
       if (spared(s, v)) continue;
       roll.bitten.push({ ...v, by: i });
       knockOut(s, v.seat, v.piece);
-      // It rises where it stood; one bitten in a home column (by a zombie dragon) at the foot of it.
-      if (zs.length - gone.size + roll.made.length < MAX_ZOMBIES) roll.made.push('square' in cell ? z.at : TRACK_AT[trackIndex(cell.seat, TRACK_LAST)]);
+      if (zs.length - gone.size + births < MAX_ZOMBIES) births++;
     }
     if (canTurn(s) && sameCell(DRAGON_PATH[s.dragon!.at], cell)) {
       zombify(s);
       roll.turned = true;
     }
+    if (!z.dragon && (z.left ?? 1) <= 0) {
+      gone.add(i);
+      (roll.crumbled ??= []).push(i);
+    }
   });
-  s.zombies = [...s.zombies.filter((_, i) => !gone.has(i)), ...roll.made.map((at) => ({ at }))];
+  s.zombies = s.zombies.filter((_, i) => !gone.has(i));
+  // Each one bitten rises as a zombie of its own, on a random free square, never with another zombie.
+  for (let k = 0; k < births; k++) {
+    const free = emptySquares(s);
+    if (!free.length) break;
+    const at = TRACK_AT[free[rand(free.length)]];
+    s.zombies.push({ at, left: ZOMBIE_LIFE });
+    roll.made.push(at);
+  }
   event.zombies = roll;
 }
 
@@ -2101,7 +2123,7 @@ export function applyRoll(state: GameState, dice: number, rand: Rand = defaultRa
   // Rolling instead of swapping lets a trickster's chance go.
   if (s.trick?.by === seat) s.trick = null;
   // The zombies go first, then the dragon, then the player.
-  if (s.zombies?.length) moveZombies(s, dice, event);
+  if (s.zombies?.length) moveZombies(s, dice, event, rand);
   if (s.dragon) moveDragon(s, dice, event);
 
   if (dice === 6) {
@@ -2581,7 +2603,7 @@ export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = d
     const free = emptySquares(s);
     if (free.length) {
       event.square = free[rand(free.length)];
-      (s.zombies ??= []).push({ at: TRACK_AT[event.square] });
+      (s.zombies ??= []).push({ at: TRACK_AT[event.square], left: ZOMBIE_LIFE });
     }
     resumeAfterPower(s, rand);
     return { state: s, event };
