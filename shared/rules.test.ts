@@ -88,7 +88,7 @@ import {
   MAX_ZOMBIES,
   TRACK_AT,
   ZOMBIE_KILL,
-  ZOMBIE_LIFE,
+  SUPER_BOMB_ODDS,
   zombieWalk,
   wallSquares,
   BOX_OUTCOMES,
@@ -1113,7 +1113,8 @@ describe('power squares and bridges', () => {
     const g = at(powered(), 0, [3]);
     g.power = [trackIndex(0, 3 + dice), trackIndex(0, 45)];
     Object.assign(g, { phase: 'move', dice, movable: [0] });
-    return applyMove(g, 0);
+    // Chance puts the super bomb on offer.
+    return applyMove(g, 0, () => 0);
   }
 
   test('ending a move on one asks for a power; the turn then carries on', () => {
@@ -1182,7 +1183,7 @@ describe('safe squares and the ambush', () => {
     const g = at(game(seats, { powerSquares: true }), 0, [3, 20]);
     g.power = [trackIndex(0, 5)];
     Object.assign(g, { phase: 'move', dice: 2, movable: [0, 1] });
-    return applyMove(g, 0).state;
+    return applyMove(g, 0, () => 0).state;
   }
 
   test("a safe square keeps its owner's piece from being knocked out for two rounds", () => {
@@ -1263,7 +1264,7 @@ describe('once-a-game powers and the super bomb', () => {
     const g = at(game(seats, { powerSquares: true }), 0, [3]);
     g.power = [trackIndex(0, 5)];
     Object.assign(g, { phase: 'move', dice: 2, movable: [0] });
-    return applyMove(g, 0).state;
+    return applyMove(g, 0, () => 0).state;
   }
 
   test('bridges and the ambush can be picked once a game; boxes, safe squares, super bombs and zombies any time', () => {
@@ -1280,6 +1281,21 @@ describe('once-a-game powers and the super bomb', () => {
     // A zombie only while there's room for one more.
     later.zombies = Array.from({ length: MAX_ZOMBIES }, (_, i) => ({ at: TRACK_AT[i] }));
     assert.deepEqual(availablePowers(later), ['box', 'safe', 'superBomb']);
+  });
+
+  test('the super bomb is on offer on a power square only now and then, at random', () => {
+    const land = (r: number) => {
+      const g = at(game([0, 1, 2], { powerSquares: true }), 0, [3]);
+      g.power = [trackIndex(0, 5)];
+      Object.assign(g, { phase: 'move', dice: 2, movable: [0] });
+      return applyMove(g, 0, () => r).state;
+    };
+    assert.equal(SUPER_BOMB_ODDS, 0.5);
+    assert.ok(availablePowers(land(49)).includes('superBomb'), 'on offer');
+    const off = land(50);
+    assert.deepEqual([off.phase, off.superBombOff, availablePowers(off).includes('superBomb')], ['power', true, false]);
+    assert.throws(() => applyPower(off, 'superBomb'), /not on offer this time/);
+    assert.equal(applyPower(off, 'box').state.phase, 'place', 'the rest are there as usual');
   });
 
   test('a super bomb also blows up every piece within three squares, ahead or behind, the owner\'s too', () => {
@@ -1655,7 +1671,7 @@ describe('zombies', () => {
     assert.equal(on.phase, 'power');
     const r = applyPower(on, 'zombie', () => 0);
     assert.equal(r.event.square, 0, 'the first free square');
-    assert.deepEqual([r.state.zombies, r.state.phase, r.state.turn], [[{ at: onTrack(0), left: ZOMBIE_LIFE }], 'roll', 1]);
+    assert.deepEqual([r.state.zombies, r.state.phase, r.state.turn], [[{ at: onTrack(0) }], 'roll', 1]);
     assert.deepEqual(r.state.usedPowers ?? [], [], 'never used up');
   });
 
@@ -1675,45 +1691,37 @@ describe('zombies', () => {
     assert.equal(eventDuration(r.event, false), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + DRAGON_PAUSE_MS + 4 * STEP_MS.step, 'zombies, then the dragon');
   });
 
-  test('one bites whoever it stops on: back to the hangar, and each rises as a zombie of its own on a random free square; so they multiply', () => {
-    let g = withZombies([10]);
-    at(g, 1, [blueAt(6), blueAt(3)]);
-    at(g, 0, [yellowAt(6)]);
+  test('one bites whoever it stops on, back to the hangar; only a king bitten rises as a zombie of its own, on a random free square', () => {
+    let g = withZombies([10], { kings: true });
+    at(g, 1, [blueAt(3), blueAt(6)]);
+    at(g, 0, [HANGAR, yellowAt(6)]);
     let r = applyRoll(g, 4, () => 0);
     assert.deepEqual(r.event.zombies?.bitten, [
-      { seat: 0, piece: 0, from: yellowAt(6), by: 0 },
-      { seat: 1, piece: 0, from: blueAt(6), by: 0 },
+      { seat: 0, piece: 1, from: yellowAt(6), by: 0 },
+      { seat: 1, piece: 1, from: blueAt(6), by: 0 },
     ], 'the roller\'s own pieces too');
-    assert.deepEqual([r.state.pieces[0][0], r.state.pieces[1][0], r.state.stats[1].lost], [HANGAR, HANGAR, 1]);
-    // One more for each bitten, apart: the first free squares, as the rand picks them here.
-    assert.deepEqual(r.state.zombies, [{ at: onTrack(6), left: ZOMBIE_LIFE - 4 }, { at: onTrack(0), left: ZOMBIE_LIFE }, { at: onTrack(1), left: ZOMBIE_LIFE }]);
-    assert.deepEqual(r.event.zombies?.made, [onTrack(0), onTrack(1)]);
+    assert.deepEqual([r.state.pieces[0][1], r.state.pieces[1][1], r.state.stats[1].lost], [HANGAR, HANGAR, 1]);
+    assert.deepEqual([r.state.zombies, r.event.zombies?.made], [[{ at: onTrack(6) }], []], 'no new zombie for a plain piece');
     assert.equal(eventDuration(r.event, false), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + CAPTURE_MS);
+    // A king bitten turns: a new zombie, apart, on the first free square as the rand picks it here.
     g = r.state;
     Object.assign(g, { turn: 0, phase: 'roll' });
-    r = applyRoll(g, 3);
-    assert.deepEqual([r.event.zombies?.bitten.map((b) => b.by), r.state.zombies.length, r.state.pieces[1][1]], [[0], 4, HANGAR]);
-    assert.equal(new Set(r.state.zombies.map((z) => z.at)).size, 4, 'each on a square of its own');
+    r = applyRoll(g, 3, () => 0);
+    assert.deepEqual([r.event.zombies?.bitten, r.state.pieces[1][0]], [[{ seat: 1, piece: 0, from: blueAt(3), by: 0 }], HANGAR]);
+    assert.deepEqual([r.state.zombies, r.event.zombies?.made], [[{ at: onTrack(3) }, { at: onTrack(0) }], [onTrack(0)]]);
+    // It stays until knocked out: no lap to end.
+    const old = withZombies([10]);
+    for (let k = 0; k < 20; k++) Object.assign(old, applyRoll(Object.assign(old, { turn: 0, phase: 'roll' }), 6).state);
+    assert.equal(old.zombies.length, 1, 'still about after going round twice');
     // Not on its own safe square; no more than MAX_ZOMBIES.
     const safe = withZombies([10]);
     at(safe, 1, [blueAt(6)]);
     safe.safe = [{ square: 6, owner: 1, until: 99 }];
     assert.deepEqual(applyRoll(safe, 4).state.pieces[1][0], blueAt(6));
-    const full = withZombies(Array.from({ length: MAX_ZOMBIES }, (_, i) => 10 + i * 5));
+    const full = withZombies(Array.from({ length: MAX_ZOMBIES }, (_, i) => 10 + i * 5), { kings: true });
     at(full, 1, [blueAt(6)]);
     const f = applyRoll(full, 4);
     assert.deepEqual([f.state.pieces[1][0], f.state.zombies.length, f.event.zombies?.made], [HANGAR, MAX_ZOMBIES, []]);
-  });
-
-  test('an ordinary zombie goes once round the track, bites where its lap ends, and crumbles there', () => {
-    const g = withZombies([10]);
-    g.zombies[0].left = 3;
-    at(g, 1, [blueAt(7)]);
-    const r = applyRoll(g, 5, () => 0);
-    assert.deepEqual(r.event.zombies?.moves, [{ from: onTrack(10), to: onTrack(7), steps: 3 }], 'no further than its life');
-    assert.deepEqual([r.event.zombies?.bitten.length, r.event.zombies?.crumbled, r.state.pieces[1][0]], [1, [0], HANGAR]);
-    assert.deepEqual(r.state.zombies, [{ at: onTrack(0), left: ZOMBIE_LIFE }], 'only the one it bit is left');
-    assert.equal(ZOMBIE_LIFE, 52);
   });
 
   test('it bites heroes too, opens no magic box, and a bomb where it stops blows it up for its owner', () => {
@@ -1723,7 +1731,7 @@ describe('zombies', () => {
     g.heroes[1] = { kind: 'frost', square: 6, left: 20, kills: 0, vests: 0, frozen: 0 };
     g.boxes = [{ square: 6, owner: 0 }];
     const r = applyRoll(g, 4);
-    assert.deepEqual([r.state.heroes[1], r.state.zombies.length, r.state.boxes], [null, 2, [{ square: 6, owner: 0 }]]);
+    assert.deepEqual([r.state.heroes[1], r.state.zombies.length, r.state.boxes], [null, 1, [{ square: 6, owner: 0 }]]);
     const boom = withZombies([10]);
     boom.bombs = [{ square: 6, owner: 1 }];
     const b = applyRoll(boom, 4);
@@ -1756,13 +1764,13 @@ describe('zombies', () => {
     const r = applyRoll(g, 4);
     assert.equal(r.event.zombies?.turned, true);
     assert.equal(r.event.dragon, undefined, 'no dragon to move');
-    assert.deepEqual([r.state.dragon, r.state.zombies], [null, [{ at: onTrack(6), left: ZOMBIE_LIFE - 4 }, { at: onTrack(6), dragon: true }]]);
+    assert.deepEqual([r.state.dragon, r.state.zombies], [null, [{ at: onTrack(6) }, { at: onTrack(6), dragon: true }]]);
     assert.equal(r.state.dragonAt, g.turnNo + DRAGON_EVERY_ROUNDS * 2);
     // The dragon stopping on a zombie: it can't eat it.
     const d = withZombies([28], { dragon: true });
     d.dragon = { at: onTrack(20), moved: 0, sixes: 0 };
     const e = applyRoll(d, 4);
-    assert.deepEqual([e.event.dragon?.turned, e.state.dragon, e.state.zombies], [true, null, [{ at: onTrack(24), left: ZOMBIE_LIFE - 4 }, { at: onTrack(24), dragon: true }]]);
+    assert.deepEqual([e.event.dragon?.turned, e.state.dragon, e.state.zombies], [true, null, [{ at: onTrack(24) }, { at: onTrack(24), dragon: true }]]);
   });
 
   test('the zombie dragon goes the dragon\'s way back, home columns too, sets off no bomb, and stays until a piece lands on it', () => {
@@ -1778,8 +1786,7 @@ describe('zombies', () => {
     assert.deepEqual(DRAGON_PATH[back], { seat: 1, pos: 53 });
     assert.deepEqual(r.event.zombies?.moves, [{ from: onTrack(arrow + 1), to: back, steps: 3, dragon: true }]);
     assert.deepEqual(r.event.zombies?.bitten, [{ seat: 1, piece: 0, from: 53, by: 0 }]);
-    const risen = r.state.zombies[1];
-    assert.deepEqual([r.state.zombies[0], 'square' in DRAGON_PATH[risen.at], risen.left], [{ at: back, dragon: true }, true, ZOMBIE_LIFE], 'the one it bit rises on the track');
+    assert.deepEqual(r.state.zombies, [{ at: back, dragon: true }], 'a plain piece bitten makes no zombie');
     assert.deepEqual(r.state.bombs, g.bombs);
     // Round and round, no lap to end: it's there until slain, for a dragon's prize, as slaying the dragon.
     const slay = r.state;
@@ -1788,7 +1795,7 @@ describe('zombies', () => {
     Object.assign(slay, { turn: 1, phase: 'move', dice: 2, movable: [0] });
     const s = applyMove(slay, 0);
     assert.deepEqual(s.event.zombies, [{ i: 0, at: back, atStep: 1, points: DRAGON_PRIZE.king, dragon: true }]);
-    assert.deepEqual([s.state.zombies, s.state.dragonStats.slain, s.state.stats[1].dragons, s.state.stats[1].points], [[risen], 1, 1, DRAGON_PRIZE.king]);
+    assert.deepEqual([s.state.zombies, s.state.dragonStats.slain, s.state.stats[1].dragons, s.state.stats[1].points], [[], 1, 1, DRAGON_PRIZE.king]);
     // A new dragon comes even with a zombie dragon still about.
     const both = game([0, 1], { dragon: true });
     both.zombies = [{ at: onTrack(40), dragon: true }];

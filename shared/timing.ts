@@ -70,7 +70,7 @@ export function zombiesStopAt(event: RollEvent): number {
 export function zombieMs(event: RollEvent): number {
   const z = event.zombies;
   if (!z) return 0;
-  return zombiesStopAt(event) - ROLL_MS + (z.bitten.length || z.blown.length || z.crumbled?.length ? CAPTURE_MS : 0);
+  return zombiesStopAt(event) - ROLL_MS + (z.bitten.length || z.blown.length ? CAPTURE_MS : 0);
 }
 
 /** The dragon stepping along with a roll, square by square, then anything it ate flying home, or the 1, 2, 3 and its blast. */

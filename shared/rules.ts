@@ -362,9 +362,9 @@ export type Placeable = Exclude<PowerChoice, 'ambush' | 'zombie'>;
 /**
  * A zombie, brought in from a power square on a random free track square. It belongs to nobody and goes back along
  * the board with every roll, as far as the dice says, before the dragon: an ordinary one round the track only,
- * never up a home column. Where it stops it bites every piece and hero (but on their own safe square): each goes back
- * to its hangar and rises as a new zombie of its own on a random free track square, never with another zombie (up
- * to MAX_ZOMBIES). A bomb where it stops blows it up (paying the bomb's owner ZOMBIE_KILL); it opens no magic box,
+ * never up a home column, until someone knocks it out. Where it stops it bites every piece and hero (but on their own
+ * safe square): each goes back to its hangar, and a king bitten rises as a new zombie of its own on a random free
+ * track square, never with another zombie (up to MAX_ZOMBIES). A bomb where it stops blows it up (paying the bomb's owner ZOMBIE_KILL); it opens no magic box,
  * and the dragon can't eat it. A zombie and the dragon meeting makes the dragon a zombie dragon (`dragon`), one at a
  * time: it goes the dragon's whole route backwards, home columns too, sets off no bomb, and stays until a piece lands
  * on it (DRAGON_PRIZE, as for slaying the dragon); as far as the dragon goes it's gone, so the next one comes
@@ -373,15 +373,13 @@ export type Placeable = Exclude<PowerChoice, 'ambush' | 'zombie'>;
 export interface Zombie {
   at: number;
   dragon?: boolean;
-  /** Squares an ordinary zombie has left to go (ZOMBIE_LIFE when it rises); when they run out it crumbles. */
-  left?: number;
 }
-/** How far an ordinary zombie goes before it crumbles: once round the track. The zombie dragon stays until slain. */
-export const ZOMBIE_LIFE = TRACK_LEN;
 /** Knocking out a zombie, or blowing one up with your bomb. */
 export const ZOMBIE_KILL = 2;
+/** Each time a move ends on a power square, the super bomb is on offer there with this chance. */
+export const SUPER_BOMB_ODDS = 0.5;
 /** The most zombies on the board at once, zombie dragons too: past that a bite sends the piece home but makes none. */
-export const MAX_ZOMBIES = 8;
+export const MAX_ZOMBIES = 4;
 /** How many rounds a safe square lasts. */
 export const SAFE_ROUNDS = 2;
 /** How many rounds an ambush lasts. */
@@ -624,6 +622,8 @@ export interface GameState {
   dragonAt: number;
   /** The dragon's last explosion, numbered so it's shown once: where, what it took (or a vest saved), and who a rider saved. */
   dragonBlast: { n: number; at: number; hit: BlastVictim[]; saved?: HeroSave[] } | null;
+  /** On the power square just landed on, the super bomb isn't on offer: it comes up at random (SUPER_BOMB_ODDS). */
+  superBombOff?: boolean;
   /** The zombies on the board, zombie dragons too. */
   zombies: Zombie[];
   /** Each seat's hero on the board. */
@@ -798,14 +798,12 @@ export interface ZombieRoll {
   moves: { from: number; to: number; steps: number; dragon?: boolean }[];
   /** Pieces and heroes they bit (`by`: the biter), each back to its hangar. */
   bitten: { seat: Seat; piece: number; from: number; by: number }[];
-  /** The new zombies the bites made, each on a random free track square: where along DRAGON_PATH. */
+  /** The new zombies the kings bitten became, each on a random free track square: where along DRAGON_PATH. */
   made: number[];
   /** Zombies that stopped on a bomb and blew up with it, paying its owner `points`; a super bomb's blast too. */
   blown: { by: number; square: number; owner: Seat | null; points: number; super?: boolean; blast?: BlastHit[] }[];
   /** One stopped on the dragon, which is a zombie dragon now. */
   turned?: boolean;
-  /** Ordinary zombies whose lap is done: they crumbled where they stopped. */
-  crumbled?: number[];
 }
 
 export interface HeroMove {
@@ -2048,14 +2046,11 @@ function moveZombies(s: GameState, dice: number, event: RollEvent, rand: Rand): 
   const roll: ZombieRoll = { moves: [], bitten: [], made: [], blown: [] };
   let births = 0;
   const gone = new Set<number>();
-  zs.forEach((z, i) => {
+  for (const z of zs) {
     const from = z.at;
-    // An ordinary zombie goes no further than its life has left; at its end it crumbles, after its last bite.
-    const steps = z.dragon ? dice : Math.min(dice, z.left ?? ZOMBIE_LIFE);
-    if (!z.dragon) z.left = (z.left ?? ZOMBIE_LIFE) - steps;
-    z.at = zombieWalk(z.at, steps, z.dragon).at(-1) ?? z.at;
-    roll.moves.push({ from, to: z.at, steps, ...(z.dragon ? { dragon: true } : {}) });
-  });
+    z.at = zombieWalk(z.at, dice, z.dragon).at(-1)!;
+    roll.moves.push({ from, to: z.at, steps: dice, ...(z.dragon ? { dragon: true } : {}) });
+  }
   zs.forEach((z, i) => {
     if (i >= roll.moves.length) return;
     const cell = DRAGON_PATH[z.at];
@@ -2088,24 +2083,21 @@ function moveZombies(s: GameState, dice: number, event: RollEvent, rand: Rand): 
       if (spared(s, v)) continue;
       roll.bitten.push({ ...v, by: i });
       knockOut(s, v.seat, v.piece);
-      if (zs.length - gone.size + births < MAX_ZOMBIES) births++;
+      // Only a king bitten turns.
+      if (isKing(s, v.piece) && zs.length - gone.size + births < MAX_ZOMBIES) births++;
     }
     if (canTurn(s) && sameCell(DRAGON_PATH[s.dragon!.at], cell)) {
       zombify(s);
       roll.turned = true;
     }
-    if (!z.dragon && (z.left ?? 1) <= 0) {
-      gone.add(i);
-      (roll.crumbled ??= []).push(i);
-    }
   });
   s.zombies = s.zombies.filter((_, i) => !gone.has(i));
-  // Each one bitten rises as a zombie of its own, on a random free square, never with another zombie.
+  // Each king bitten rises as a zombie of its own, on a random free square, never with another zombie.
   for (let k = 0; k < births; k++) {
     const free = emptySquares(s);
     if (!free.length) break;
     const at = TRACK_AT[free[rand(free.length)]];
-    s.zombies.push({ at, left: ZOMBIE_LIFE });
+    s.zombies.push({ at });
     roll.made.push(at);
   }
   event.zombies = roll;
@@ -2380,6 +2372,8 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
     s.streakMoved = [];
   }
   const vest = plan.box?.outcome === 'vest' && !plan.box.worn;
+  // Landing on a power square: whether the super bomb is on offer this time is up to chance.
+  if (plan.power) s.superBombOff = rand(100) >= SUPER_BOMB_ODDS * 100;
   if (s.heroEnding !== null || vest || plan.power) {
     // The turn waits while the mover puts down the engineer's super bomb, or picks who wears the vest, then a
     // power, and carries on as it would have.
@@ -2576,9 +2570,17 @@ export function applyVest(state: GameState, piece: number, rand: Rand = defaultR
   return { state: s, event };
 }
 
-/** The powers the player on a power square may pick: all but the once-a-game ones already used, and a zombie only while there's room for one. */
+/**
+ * The powers the player on a power square may pick: all but the once-a-game ones already used, the super bomb only
+ * when chance put it on offer there, and a zombie only while there's room for one.
+ */
 export function availablePowers(state: GameState): PowerChoice[] {
-  return POWER_CHOICES.filter((c) => !(ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)) && (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES));
+  return POWER_CHOICES.filter(
+    (c) =>
+      !(ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)) &&
+      (c !== 'superBomb' || !state.superBombOff) &&
+      (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES),
+  );
 }
 
 /** Who an ambush may be built over: the other players still playing. */
@@ -2593,7 +2595,11 @@ export function ambushTargets(state: GameState): Seat[] {
 export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = defaultRand, over?: Seat): { state: GameState; event: PowerEvent } {
   if (state.phase !== 'power') throw new RuleError('Not time to pick a power');
   if (!POWER_CHOICES.includes(choice)) throw new RuleError('Unknown power');
-  if (!availablePowers(state).includes(choice)) throw new RuleError('That power has already been used this game');
+  if (!availablePowers(state).includes(choice)) {
+    if (choice === 'superBomb' && state.superBombOff) throw new RuleError('The super bomb is not on offer this time');
+    if (choice === 'zombie') throw new RuleError('There is no room for another zombie');
+    throw new RuleError('That power has already been used this game');
+  }
   const s = structuredClone(state);
   s.seq++;
   if (ONCE_POWERS.includes(choice)) (s.usedPowers ??= []).push(choice);
@@ -2603,7 +2609,7 @@ export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = d
     const free = emptySquares(s);
     if (free.length) {
       event.square = free[rand(free.length)];
-      (s.zombies ??= []).push({ at: TRACK_AT[event.square], left: ZOMBIE_LIFE });
+      (s.zombies ??= []).push({ at: TRACK_AT[event.square] });
     }
     resumeAfterPower(s, rand);
     return { state: s, event };

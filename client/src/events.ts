@@ -18,8 +18,7 @@ function dragonText(ev: RollEvent, seats: SeatView[]): string {
   const z = ev.zombies;
   const before: string[] = [];
   if (z) {
-    if (z.bitten.length) before.push(`a zombie 🧟 bit ${z.bitten.map(whose).join(' and ')}${z.made.length ? ` — ${z.made.length === 1 ? 'a new zombie rose' : `${z.made.length} new zombies rose`} somewhere on the board` : ''}`);
-    if (z.crumbled?.length) before.push(z.crumbled.length === 1 ? 'a zombie 🧟 came full circle and crumbled' : `${z.crumbled.length} zombies 🧟 came full circle and crumbled`);
+    if (z.bitten.length) before.push(`a zombie 🧟 bit ${z.bitten.map(whose).join(' and ')}${z.made.length ? ` — ${z.made.length === 1 ? 'a king, so a new zombie rose' : `${z.made.length} kings, so ${z.made.length} new zombies rose`} somewhere on the board` : ''}`);
     for (const b of z.blown) before.push(`a zombie 🧟 stopped on ${b.owner === null ? "the dragon's" : `${seatName(seats, b.owner)}'s`} ${b.super ? 'super bomb 💥' : 'bomb 💣'} and blew up${b.points ? ` +${b.points}` : ''}`);
     if (z.turned) before.push('a zombie 🧟 bit the dragon 🐉: a zombie dragon now');
   }

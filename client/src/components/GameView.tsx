@@ -54,14 +54,14 @@ const POWER_BUTTONS: { choice: PowerChoice; label: string; className: string; ti
     choice: 'superBomb',
     label: '💥 Super bomb',
     className: 'btn danger',
-    title: 'Whoever lands on it blows up, with every piece within three squares ahead or behind.',
+    title: 'Whoever lands on it blows up, with every piece within three squares ahead or behind. It comes up only now and then, by chance.',
   },
   {
     choice: 'zombie',
     label: '🧟 Zombie',
     className: 'btn ghost',
     title:
-      'A zombie comes in on a random square and goes backwards with every roll, before the dragon. Whoever it stops on goes home and rises as another zombie — yours too. Landing on one knocks it out for +2.',
+      'A zombie comes in on a random square and goes backwards with every roll, before the dragon, until someone knocks it out (+2). Whoever it stops on goes home, yours too; a king bitten rises as another zombie.',
   },
 ];
 
@@ -411,16 +411,25 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
                   {POWER_BUTTONS.map((b) => {
                     const used = !availablePowers(game).includes(b.choice);
                     const full = b.choice === 'zombie';
+                    const luck = b.choice === 'superBomb';
                     return (
                       <button
                         key={b.choice}
                         className={b.className}
                         disabled={used}
                         onClick={() => (b.choice === 'ambush' ? setPickingAmbush(true) : pickPower(b.choice))}
-                        title={used ? (full ? `No room for another zombie: ${MAX_ZOMBIES} at most` : 'Already used this game: each bridge and the ambush can be picked only once') : b.title}
+                        title={
+                          used
+                            ? full
+                              ? `No room for another zombie: ${MAX_ZOMBIES} at most`
+                              : luck
+                                ? 'The super bomb comes up on a power square only now and then, by chance: not this time'
+                                : 'Already used this game: each bridge and the ambush can be picked only once'
+                            : b.title
+                        }
                       >
                         {b.label}
-                        {used ? (full ? ' · full' : ' · used') : ''}
+                        {used ? (full ? ' · full' : luck ? ' · not this time' : ' · used') : ''}
                       </button>
                     );
                   })}

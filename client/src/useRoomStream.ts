@@ -154,12 +154,7 @@ function zombieTimeline(ev: RollEvent): Timeline {
     tl.booms.push({ at: movePoint(b.seat, b.piece, b.from), start: end });
     tl.total = end + CAPTURE_MS;
   }
-  // Those whose lap is done crumble where they stopped; each new one rises in a puff on its own square.
-  for (const i of z.crumbled ?? []) {
-    tl.booms.push({ at: dragonPoint(z.moves[i].to), start: end });
-    tl.motions[i].goneAt = end;
-    tl.total = Math.max(tl.total, end + CAPTURE_MS);
-  }
+  // Each new one (a king bitten) rises in a puff on its own square.
   for (const at of z.made) tl.booms.push({ at: dragonPoint(at), start: end + CAPTURE_MS / 2 });
   for (const b of z.blown) {
     tl.booms.push({ at: squarePoint(b.square), start: end });
@@ -660,11 +655,13 @@ export function useRoomStream(code: string) {
               const count = u.room.game?.zombies?.length ?? 0;
               const text = z.turned
                 ? '🐉🧟 زامبی اژدها را گاز گرفت! حالا زامبی‌اژدهاست'
-                : z.bitten.length
-                  ? `🧟 زامبی گاز گرفت! حالا ${count.toLocaleString('fa-IR')} زامبی داریم`
-                  : z.blown.length
-                    ? '🧟💥 زامبی روی بمب منفجر شد!'
-                    : null;
+                : z.made.length
+                  ? `🧟👑 زامبی پادشاه را گاز گرفت! حالا ${count.toLocaleString('fa-IR')} زامبی داریم`
+                  : z.bitten.length
+                    ? '🧟 زامبی گاز گرفت! مهره به آشیانه برگشت'
+                    : z.blown.length
+                      ? '🧟💥 زامبی روی بمب منفجر شد!'
+                      : null;
               if (text && !skip) setTimeout(() => alive.current && showBanner(text, z.turned || z.bitten.length ? 'kill' : 'gold'), stop);
             }
             const d = ev.dragon;
