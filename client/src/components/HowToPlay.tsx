@@ -31,6 +31,7 @@ import {
   SAFE_ROUNDS,
   SUPER_BOMB_REACH,
   WORLD_EVENTS,
+  type HeroKind,
 } from '../../../shared/rules.ts';
 import { EARLY_UNTIL, KING, LATE_FROM, POINTS, REVENGE, killStreakBonus } from '../../../shared/scoring.ts';
 import { BOX_REVEAL_MS } from '../../../shared/timing.ts';
@@ -425,33 +426,79 @@ function Heroes() {
         </ul>
       </Section>
 
-      <div className="howto-heroes">
-        {[...HERO_KINDS].sort((a, b) => HERO_ROLES.indexOf(HERO_ROLE[a]) - HERO_ROLES.indexOf(HERO_ROLE[b])).map((k) => {
-          const look = HERO_LOOK[k];
-          return (
-            <article key={k} className="howto-hero" style={{ '--hero': look.ring, '--hero-deep': look.deep } as CSSProperties}>
-              <div className="howto-hero-head">
-                <span className="howto-hero-face">
-                  {HERO_FACE[k] ? <img src={HERO_FACE[k]} alt="" /> : <span className="howto-hero-emoji">{look.face}</span>}
-                  <span className="howto-hero-badge">
-                    <HeroIcon kind={k} />
-                  </span>
-                </span>
-                <span className="howto-hero-name">
-                  <b>{look.fa}</b>
-                  <small dir="ltr">{look.en}</small>
-                </span>
-                <span className="hero-card-role" style={{ '--role': ROLE_LOOK[HERO_ROLE[k]].color } as CSSProperties}>
-                  {ROLE_LOOK[HERO_ROLE[k]].icon} {ROLE_LOOK[HERO_ROLE[k]].fa}
-                </span>
-              </div>
-              <p>{look.power}</p>
-              <p className="howto-hero-rest">⏳ استراحت بعد از رفتن: {fa(HERO_REST[k])} دور</p>
-            </article>
-          );
-        })}
-      </div>
+      {HERO_ROLES.map((role) => {
+        const r = ROLE_LOOK[role];
+        return (
+          <section key={role} className="howto-hero-role" style={{ '--role': r.color } as CSSProperties}>
+            <h3 className="howto-hero-role-head">
+              <span>
+                {r.icon} {r.fa}
+              </span>
+              <small>{r.what}</small>
+            </h3>
+            <div className="howto-heroes">
+              {HERO_KINDS.filter((k) => HERO_ROLE[k] === role).map((k) => (
+                <HeroCard key={k} kind={k} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </>
+  );
+}
+
+/** One hero, in the tutorial: who it is, what it does, its strengths and weaknesses, and its numbers. */
+function HeroCard({ kind }: { kind: HeroKind }) {
+  const look = HERO_LOOK[kind];
+  return (
+    <article className="howto-hero" style={{ '--hero': look.ring, '--hero-deep': look.deep } as CSSProperties}>
+      <div className="howto-hero-head">
+        <span className="howto-hero-face">
+          {HERO_FACE[kind] ? <img src={HERO_FACE[kind]} alt="" /> : <span className="howto-hero-emoji">{look.face}</span>}
+          <span className="howto-hero-badge">
+            <HeroIcon kind={kind} />
+          </span>
+        </span>
+        <span className="howto-hero-name">
+          <b>{look.fa}</b>
+          <small dir="ltr">{look.en}</small>
+        </span>
+      </div>
+      <p className="howto-hero-about">{look.power}</p>
+      <div className="howto-hero-lists">
+        <div className="howto-hero-good">
+          <b>✅ نقاط قوت</b>
+          <ul>
+            {look.strengths.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="howto-hero-bad">
+          <b>⚠️ نقاط ضعف</b>
+          <ul>
+            {look.weaknesses.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <dl className="howto-hero-facts">
+        <div>
+          <dt>💰 امتیازی که می‌سازد</dt>
+          <dd>{look.earns}</dd>
+        </div>
+        <div>
+          <dt>🎯 امتیاز زدنش</dt>
+          <dd>هر کس بزندش {fa(kind === 'guardian' ? GUARDIAN_KILL : HERO_KILL)} امتیاز می‌گیرد</dd>
+        </div>
+        <div>
+          <dt>⏳ استراحت</dt>
+          <dd>بعد از رفتن، {fa(HERO_REST[kind])} دور بعد دوباره می‌آید</dd>
+        </div>
+      </dl>
+    </article>
   );
 }
 

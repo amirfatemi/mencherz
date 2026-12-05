@@ -108,7 +108,9 @@ export function HeroPicker({ seat, name, onPick, onHide }: Props) {
                         </span>
                       </span>
                       <span className="hero-card-power">{look.power}</span>
-                      <span className="hero-card-rest">⏳ بعد از رفتن، {fa(HERO_REST[kind])} دور استراحت</span>
+                      <span className="hero-card-rest">
+                        ⏳ {fa(HERO_REST[kind])} دور استراحت · 🎯 زدنش {fa(kind === 'guardian' ? GUARDIAN_KILL : HERO_KILL)} امتیاز
+                      </span>
                       {n >= 0 && (
                         <span className="hero-card-check" aria-hidden>
                           ✓

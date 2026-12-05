@@ -73,6 +73,18 @@ To watch the live logs:
 npx wrangler tail mencherz
 ```
 
+## Version numbers
+
+The app shows its version by the logo: `v1.1.0 · 2026-12-05 · aacfea6`, that is the version in `package.json`, the
+build date and the commit. The date and commit fill themselves in; the version number has to be raised by hand,
+in `package.json`, with every release that goes out:
+
+- a new feature or rule change raises the middle number and resets the last: 1.1.0 → 1.2.0;
+- a fix only raises the last: 1.1.0 → 1.1.1;
+- the first number is for a game that changes beyond recognition.
+
+1.0.0 stayed from the first build until 1.1.0 on 2026-12-05.
+
 ## Custom domain
 
 `mencherz.shahvar.cloud` is attached by the `[[routes]]` block in `wrangler.toml` (`custom_domain = true`). Cloudflare created the DNS record and issues and renews the TLS certificate.
