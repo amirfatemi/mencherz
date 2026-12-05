@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { COLOR_HEX, type Seat } from '../../../shared/board.ts';
-import { GUARDIAN_KILL, HERO_KILL, HERO_KINDS, HERO_LIFE, HERO_REST_ROUNDS, HERO_ROLE, HERO_ROLES, HERO_TEAM, type HeroKind } from '../../../shared/rules.ts';
+import { GUARDIAN_KILL, HERO_KILL, HERO_KINDS, HERO_LIFE, HERO_REST, HERO_ROLE, HERO_ROLES, HERO_TEAM, type HeroKind } from '../../../shared/rules.ts';
 import { HERO_ART, HERO_LOOK, ROLE_LOOK } from '../heroes.ts';
 import { HeroIcon } from './HeroArt.tsx';
 
@@ -57,10 +57,10 @@ export function HeroPicker({ seat, name, onPick, onHide }: Props) {
           <p>
             هیروها چهار دسته‌اند: حمله، دفاع، کنترل و امتیاز. از هر دسته یکی برمی‌داری، پس {fa(HERO_TEAM)} هیرو داری و هیچ‌کس همهٔ
             قوی‌ها را با هم ندارد. هر بار که تاست اجازهٔ بیرون آوردن مهره بدهد، می‌توانی به‌جایش با زدن مهرهٔ پنجمِ وسط آشیانه یکی از این هیروها را بیاوری، ولی هر بار
-            فقط یکی روی صفحه. هیرویی که از صفحه بیرون برود {fa(HERO_REST_ROUNDS)} دور استراحت می‌کند و تا آن موقع فقط بقیهٔ هیروهایت را می‌شود
-            آورد. هیرو از خانهٔ صف شروع می‌کند و {fa(HERO_LIFE)} خانه (یک دور کامل) روی مسیر می‌چرخد. فقط
-            کماندار مهره‌ها را می‌زند (و مرگ فقط پادشاه را)؛ بقیه فقط قدرت خودشان را دارند. اگر کسی هیرو را بزند {fa(HERO_KILL)} امتیاز می‌گیرد
-            (نگهبان {fa(GUARDIAN_KILL)}).
+            فقط یکی روی صفحه. هیرویی که از صفحه بیرون برود چند دور استراحت می‌کند (قوی‌ترها بیشتر؛ روی هر کارت نوشته) و تا آن موقع فقط بقیهٔ
+            هیروهایت را می‌شود آورد. هیرو از خانهٔ صف شروع می‌کند و {fa(HERO_LIFE)} خانه (یک دور کامل) روی مسیر می‌چرخد. فقط کماندار مهره‌ها را
+            می‌زند (و مرگ فقط پادشاه‌ها و هیروها را)؛ بقیه فقط قدرت خودشان را دارند. اگر کسی هیرو را بزند {fa(HERO_KILL)} امتیاز می‌گیرد (نگهبان{' '}
+            {fa(GUARDIAN_KILL)}).
           </p>
         </div>
         {HERO_ROLES.map((role) => {
@@ -108,6 +108,7 @@ export function HeroPicker({ seat, name, onPick, onHide }: Props) {
                         </span>
                       </span>
                       <span className="hero-card-power">{look.power}</span>
+                      <span className="hero-card-rest">⏳ بعد از رفتن، {fa(HERO_REST[kind])} دور استراحت</span>
                       {n >= 0 && (
                         <span className="hero-card-check" aria-hidden>
                           ✓

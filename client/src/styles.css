@@ -3580,3 +3580,39 @@ svg.board {
     animation: none;
   }
 }
+
+/* A power square's choice that can't be picked now: grey, with why on it. */
+.power-choices button.power-off,
+.power-choices button.power-off:hover {
+  background: #e0e0e0;
+  border-color: #bdbdbd;
+  color: #757575;
+  filter: grayscale(1);
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+/* How long a hero rests once it leaves the board, at the foot of its card. */
+.hero-card-rest {
+  display: block;
+  margin: 6px 10px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #5d4037;
+  opacity: 0.85;
+}
+
+/* The last rounds of a game, once the second player is home. */
+.ends-pill {
+  background: #fff3e0;
+  border-color: #fb8c00;
+  color: #e65100;
+  font-weight: 800;
+}
+
+/* The admin's hero table: a row per category, then its heroes. */
+.admin-heroes-role td {
+  font-weight: 800;
+  padding-top: 12px;
+}

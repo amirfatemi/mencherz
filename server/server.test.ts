@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import WebSocket from 'ws';
 import { botAction } from '../shared/ai.ts';
-import { BOT_NAMES, DRAGON_NAME, botName, type AdminUserRow, type Captcha, type HistoryPage, type LeaderRow, type PublicUser, type RoomUpdate, type RoomView } from '../shared/protocol.ts';
-import type { GameState } from '../shared/rules.ts';
+import { BOT_NAMES, DRAGON_NAME, botName, type AdminUserRow, type Captcha, type HeroStat, type HistoryPage, type LeaderRow, type PublicUser, type RoomUpdate, type RoomView } from '../shared/protocol.ts';
+import type { GameState, HeroKind } from '../shared/rules.ts';
 import { REACTION_BY_ID } from '../shared/reactions.ts';
 import { GameSocket, type WsLike } from '../shared/socket-client.ts';
 import { WS_PATH } from '../shared/wire.ts';
@@ -105,6 +105,7 @@ function playAsBot(s: Client, code: string, g: GameState): Promise<unknown> {
   if (a.type === 'move' || a.type === 'vest') return call(s, `game:${a.type}`, { code, piece: a.piece });
   if (a.type === 'power') return call(s, 'game:power', { code, choice: a.choice, over: a.over });
   if (a.type === 'hero') return call(s, 'game:hero', { code, kinds: a.kinds });
+  if (a.type === 'trick') return call(s, 'game:trick', { code, piece: a.piece, seat: a.other.seat, other: a.other.piece });
   if (a.type === 'bomb' || a.type === 'box' || a.type === 'place') return call(s, `game:${a.type}`, { code, square: a.square });
   return call(s, `game:${a.type}`, { code });
 }
@@ -324,6 +325,19 @@ describe('online game', () => {
 
     const me = (await (await fetch(`${base}/api/me`, { headers: { cookie: aliceCookie } })).json()) as { gamesPlayed: number };
     assert.equal(me.gamesPlayed, 1);
+
+    // The heroes the two people picked are counted for the admin, with the game, and the winner's as a win; the bot's aren't.
+    assert.equal((await fetch(`${base}/api/admin/heroes`, { headers: { cookie: aliceCookie } })).status, 403);
+    const heroes = (await (await fetch(`${base}/api/admin/heroes`, { headers: { cookie: await bossCookie() } })).json()) as HeroStat[];
+    const picked = [0, 1].flatMap((seat) => final.game!.heroTeams[seat]);
+    const count = (k: string) => picked.filter((x) => x === k).length;
+    const winnerTeam = [0, 1].includes(final.game!.standings[0]) ? final.game!.heroTeams[final.game!.standings[0]] : [];
+    for (const k of new Set(picked)) {
+      const row = heroes.find((r) => r.kind === k)!;
+      assert.ok(row && row.picks >= count(k) && row.games >= count(k), `${k} counted`);
+      if (winnerTeam.includes(k as HeroKind)) assert.ok(row.wins >= 1, `${k} won`);
+    }
+    assert.equal(heroes.reduce((n, r) => n + r.picks, 0) >= 8, true, 'four each');
 
     // The game history has it, with its end-of-game report, for anyone signed in.
     assert.equal((await fetch(`${base}/api/history`)).status, 401);

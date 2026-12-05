@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { AccountStatus, AdminUserRow, PublicUser } from '../../../shared/protocol.ts';
+import type { AccountStatus, AdminUserRow, HeroStat, PublicUser } from '../../../shared/protocol.ts';
+import { HERO_KINDS, HERO_REST, HERO_ROLE, HERO_ROLES } from '../../../shared/rules.ts';
 import { api } from '../api.ts';
+import { HERO_LOOK, ROLE_LOOK } from '../heroes.ts';
 import { Modal } from '../components/Modal.tsx';
 import { navigate } from '../router.ts';
 
@@ -172,6 +174,80 @@ function Backups() {
   );
 }
 
+/**
+ * How often people pick each hero, by category (a team is one of each, so a fair share is one in that category's
+ * count), and how the games they picked it for went: to balance the heroes by.
+ */
+function HeroStats() {
+  const [rows, setRows] = useState<HeroStat[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<HeroStat[]>('/admin/heroes')
+      .then(setRows)
+      .catch((e: Error) => setError(e.message));
+  }, []);
+  const of = (kind: string) => rows?.find((r) => r.kind === kind) ?? { kind, picks: 0, games: 0, wins: 0 };
+  const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : '—');
+  return (
+    <section className="card leaderboard admin-heroes">
+      <div className="admin-head">
+        <h2>Heroes</h2>
+      </div>
+      <p className="muted small">
+        Every time a person picks their heroes for a game, each counts once; a finished game counts for each hero in that person's team, and a win
+        if they came first. "Share" is the hero's part of its category's picks: with four heroes in a category, a fair share is 25%.
+      </p>
+      {error && <div className="error">{error}</div>}
+      {!rows ? (
+        !error && <p className="muted">Loading…</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Hero</th>
+              <th className="num">Picks</th>
+              <th className="num">Share</th>
+              <th className="num">Games</th>
+              <th className="num">Won</th>
+              <th className="num">Rest</th>
+            </tr>
+          </thead>
+          {HERO_ROLES.map((role) => {
+            const kinds = HERO_KINDS.filter((k) => HERO_ROLE[k] === role);
+            const total = kinds.reduce((n, k) => n + of(k).picks, 0);
+            return (
+              <tbody key={role}>
+                <tr className="admin-heroes-role">
+                  <td>
+                    {ROLE_LOOK[role].icon} {ROLE_LOOK[role].fa}
+                  </td>
+                  <td className="num">{total}</td>
+                  <td colSpan={4} />
+                </tr>
+                {kinds.map((k) => {
+                  const r = of(k);
+                  return (
+                    <tr key={k}>
+                      <td>
+                        {HERO_LOOK[k].face} {HERO_LOOK[k].en}
+                      </td>
+                      <td className="num">{r.picks}</td>
+                      <td className="num">{pct(r.picks, total)}</td>
+                      <td className="num">{r.games}</td>
+                      <td className="num">{pct(r.wins, r.games)}</td>
+                      <td className="num">{HERO_REST[k]} rounds</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            );
+          })}
+        </table>
+      )}
+    </section>
+  );
+}
+
 export function AdminPage({ user }: { user: PublicUser }) {
   const [users, setUsers] = useState<AdminUserRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -290,6 +366,7 @@ export function AdminPage({ user }: { user: PublicUser }) {
           </table>
         )}
       </section>
+      <HeroStats />
       <Backups />
       {resetting && <ResetDialog user={resetting} onClose={() => setResetting(null)} />}
     </div>

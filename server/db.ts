@@ -51,6 +51,14 @@ export function initSchema(db: Db) {
       total_minutes INTEGER NOT NULL DEFAULT 0
     );
 
+    -- How often people pick each hero, and how the games they picked it for went: to balance the heroes by.
+    CREATE TABLE IF NOT EXISTS hero_stats (
+      kind TEXT PRIMARY KEY,
+      picks INTEGER NOT NULL DEFAULT 0,
+      games INTEGER NOT NULL DEFAULT 0,
+      wins INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS games (
       code TEXT PRIMARY KEY,
       status TEXT NOT NULL,

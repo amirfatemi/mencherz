@@ -6,7 +6,7 @@ import type { Db, SqlValue } from './db.ts';
 // everyone signs in again.
 
 /** The tables a backup holds, in the order they're restored. */
-const TABLES = ['users', 'npc_stats', 'games'] as const;
+const TABLES = ['users', 'npc_stats', 'hero_stats', 'games'] as const;
 type Table = (typeof TABLES)[number];
 
 export interface BackupData {

@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GOAL, HANGAR, HANGAR_CENTERS, HANGAR_SLOTS, TRACK_CELLS, squarePoint, type Point, type Seat } from '../../shared/board.ts';
 import type { RoomUpdate, RoomView } from '../../shared/protocol.ts';
 import { REACTION_MS } from '../../shared/reactions.ts';
-import { CHARM, EVENT_ROUNDS, HERO, blastOf, charmOf, zombieWalk, type BoxHit, type MoveEvent, type RollEvent, type StepKind, type TrickEvent } from '../../shared/rules.ts';
+import { CHARM, ENDGAME_ROUNDS, EVENT_ROUNDS, HERO, blastOf, charmOf, zombieWalk, type BoxHit, type MoveEvent, type RollEvent, type StepKind, type TrickEvent } from '../../shared/rules.ts';
 import type { Bomb, GameState, WorldEventKind } from '../../shared/rules.ts';
 import { POINTS, killStreakName } from '../../shared/scoring.ts';
 import {
   BOMB_MS,
   BOX_REVEAL_MS,
-  PASS_HOLD_MS,
   CAPTURE_MS,
   COUNTDOWN_MS,
   DRAGON_PAUSE_MS,
@@ -120,6 +119,10 @@ function moveBanner(ev: MoveEvent): { at: number; text: string; tone: Banner['to
     return { at: arrivalAt(ev), text, tone: 'gold', slow: false };
   }
   if (hero?.charmed.length) return { at: arrivalAt(ev), text: '🧙‍♀️🪄 طلسم شد! حالا مال توست', tone: 'event', slow: false };
+  if (hero?.stilled) {
+    const text = hero.stilled.dragon ? '❄️🐉 اژدها یخ زد! چند تاس تکان نمی‌خورد' : '❄️🧟 زامبی‌ها یخ زدند! چند تاس تکان نمی‌خورند';
+    return { at: arrivalAt(ev), text, tone: 'event', slow: false };
+  }
   if (hero?.froze.length) return { at: arrivalAt(ev), text: '❄️ یخ زدند!', tone: 'event', slow: false };
   if (hero?.jested?.length) return { at: arrivalAt(ev), text: '🤡 دلقک! حالا عقب‌عقب می‌روند', tone: 'event', slow: false };
   if (hero?.hijacked.length) {
@@ -509,12 +512,8 @@ export function useRoomStream(code: string) {
   const [countdown, setCountdown] = useState<Countdown | null>(null);
   /** The engineer's last super bomb, shown going down before the state with it comes in. */
   const [dropped, setDropped] = useState<Bomb | null>(null);
-  /**
-   * A roll that couldn't be played. Among people it stays on the dice until the next roll; with a computer
-   * in the game it shows for a few seconds while the next player waits (`wait`), so people see it before a
-   * bot rolls over it, and then the dice clears.
-   */
-  const [held, setHeld] = useState<{ seat: Seat; value: number; wait: boolean } | null>(null);
+  /** A roll that couldn't be played: it stays on the dice while the next player goes, until the next roll. */
+  const [held, setHeld] = useState<{ seat: Seat; value: number } | null>(null);
 
   const queue = useRef<RoomUpdate[]>([]);
   const running = useRef(false);
@@ -577,7 +576,6 @@ export function useRoomStream(code: string) {
           setLastRoll({ seat: ev.seat, value: ev.dice });
           setHeld(null);
         }
-        const wait = u.room.seats.some((s) => s.kind === 'bot');
         const cinematic = u.room.settings.cinematic !== false;
         // Announced once the update has played: a new surprise event, or the dragon arriving.
         const before = current.current?.game;
@@ -592,6 +590,8 @@ export function useRoomStream(code: string) {
             sfx.roar();
           } else if (after.heal && after.heal.n !== before.heal?.n) {
             showBanner('🩺 طبیب نجاتش داد! مهره به‌جای آشیانه کنار طبیب برگشت', 'event');
+          } else if (after.endsAt && !before.endsAt && after.phase !== 'over') {
+            showBanner(`🏁 نفر دوم هم رسید! بازی ${ENDGAME_ROUNDS.toLocaleString('fa-IR')} دور دیگر تمام می‌شود`, 'event');
           }
         };
         // The dragon or the engineer going off: it stays where it is for a 1, 2, 3, then blows, just before the new state shows.
@@ -653,16 +653,21 @@ export function useRoomStream(code: string) {
               if (z.bitten.length) setTimeout(() => alive.current && sfx.hit(), stop);
               if (z.blown.length) setTimeout(() => alive.current && sfx.boom(), stop);
               const count = u.room.game?.zombies?.length ?? 0;
+              const keeper = z.saved?.[0];
               const text = z.turned
                 ? '🐉🧟 زامبی اژدها را گاز گرفت! حالا زامبی‌اژدهاست'
-                : z.made.length
-                  ? `🧟👑 زامبی پادشاه را گاز گرفت! حالا ${count.toLocaleString('fa-IR')} زامبی داریم`
-                  : z.bitten.length
-                    ? '🧟 زامبی گاز گرفت! مهره به آشیانه برگشت'
-                    : z.blown.length
-                      ? '🧟💥 زامبی روی بمب منفجر شد!'
-                      : null;
-              if (text && !skip) setTimeout(() => alive.current && showBanner(text, z.turned || z.bitten.length ? 'kill' : 'gold'), stop);
+                : keeper
+                  ? keeper.by === 'rider'
+                    ? '🐲 اژدهاسوار جای مهره جلوی زامبی فدا شد!'
+                    : '💂 نگهبان مهره‌ها را از گاز زامبی حفظ کرد!'
+                  : z.made.length
+                    ? `🧟👑 زامبی پادشاه را گاز گرفت! حالا ${count.toLocaleString('fa-IR')} زامبی داریم`
+                    : z.bitten.length
+                      ? '🧟 زامبی گاز گرفت! مهره به آشیانه برگشت'
+                      : z.blown.length
+                        ? '🧟💥 زامبی روی بمب منفجر شد!'
+                        : null;
+              if (text && !skip) setTimeout(() => alive.current && showBanner(text, keeper ? 'event' : z.turned || z.bitten.length ? 'kill' : 'gold'), stop);
             }
             const d = ev.dragon;
             if (d) {
@@ -693,16 +698,11 @@ export function useRoomStream(code: string) {
             if (walks) await play(walks, speed);
             if (ev.penalized.length) await play(penaltyTimeline(ev), speed);
             if (ev.outcome === 'pass') {
-              // Show the turn moving on, but keep the number up (and, with a bot about, the next player waiting).
+              // Show the turn moving on at once, with the number still up.
               await explode();
               commit(u.room);
               announce();
-              setHeld({ seat: ev.seat, value: ev.dice, wait });
-              if (wait) {
-                // Then the dice clears for the next player, in their colour.
-                await sleep(PASS_HOLD_MS / speed);
-                setHeld(null);
-              }
+              setHeld({ seat: ev.seat, value: ev.dice });
               continue;
             }
           } else if (ev.type === 'power' || ev.type === 'vest') {
@@ -796,7 +796,7 @@ export function useRoomStream(code: string) {
       setRolling(false);
       setLanded(false);
       setCountdown(null);
-      setHeld((h) => (h?.wait ? null : h));
+
     }
   }, [commit, play, showBanner]);
 

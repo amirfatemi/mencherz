@@ -29,7 +29,7 @@ import {
 } from './board.ts';
 import { MEANNESS, rollWeighted, rollWeights } from './dice.ts';
 import { REACTIONS, REACTION_BY_ID, reactionsFor } from './reactions.ts';
-import { BOX_REVEAL_MS, CAPTURE_MS, COUNTDOWN_MS, DRAGON_PAUSE_MS, PASS_HOLD_MS, ROLL_MS, SLOW_ROLL_MS, STEP_MS, blastAt, boxOpenAt, eventDuration } from './timing.ts';
+import { BOX_REVEAL_MS, CAPTURE_MS, COUNTDOWN_MS, DRAGON_PAUSE_MS, ROLL_MS, SLOW_ROLL_MS, STEP_MS, blastAt, boxOpenAt, eventDuration } from './timing.ts';
 import { EARLY_UNTIL, KING, LATE_FROM, POINTS, REVENGE, captureValue, killStreakBonus } from './scoring.ts';
 import {
   DEFAULT_RULES,
@@ -71,7 +71,13 @@ import {
   HERO_LIFE,
   ICE_TURNS,
   LAUNCH,
-  HERO_REST_ROUNDS,
+  HERO_REST,
+  POWER_FROM_ROUNDS,
+  POWER_REST_ROUNDS,
+  ENDGAME_ROUNDS,
+  FROST_STILL_ROLLS,
+  trickTargets,
+  powerRestLeft,
   HERO_TEAM,
   HERO_ROLE,
   HERO_ROLES,
@@ -88,7 +94,6 @@ import {
   MAX_ZOMBIES,
   TRACK_AT,
   ZOMBIE_KILL,
-  SUPER_BOMB_ODDS,
   zombieWalk,
   wallSquares,
   BOX_OUTCOMES,
@@ -140,7 +145,7 @@ function botStep(g: GameState, level: BotLevel) {
     case 'hero':
       return applyHero(g, a.kinds);
     case 'trick':
-      return applyTrick(g, a.piece);
+      return applyTrick(g, a.piece, a.other);
   }
 }
 
@@ -201,11 +206,11 @@ describe('launching', () => {
     assert.equal(planMove(game([0, 1], { launchOn: 'even' }), 0, 0, 3), null);
   });
 
-  test('no legal move passes the turn, after the roll has stayed up a while', () => {
+  test('no legal move passes the turn at once, with nothing held', () => {
     const { state, event } = applyRoll(game(), 3);
     assert.equal(event.outcome, 'pass');
     assert.equal(state.turn, 1);
-    assert.equal(eventDuration(event), ROLL_MS + PASS_HOLD_MS, 'bots and timers wait for it too');
+    assert.equal(eventDuration(event), ROLL_MS, 'bots and timers go on as soon as the dice lands');
   });
 });
 
@@ -853,8 +858,8 @@ describe('magic boxes', () => {
 describe('slow-motion dice', () => {
   test('a dice thrown in slow motion takes longer to land, and the game waits for it', () => {
     const r = applyRoll(at(game([0, 1]), 0, [10]), 3);
-    assert.equal(eventDuration(r.event, false), ROLL_MS);
-    assert.equal(eventDuration({ ...r.event, slow: true }, false), SLOW_ROLL_MS);
+    assert.equal(eventDuration(r.event), ROLL_MS);
+    assert.equal(eventDuration({ ...r.event, slow: true }), SLOW_ROLL_MS);
   });
 });
 
@@ -1113,7 +1118,7 @@ describe('power squares and bridges', () => {
     const g = at(powered(), 0, [3]);
     g.power = [trackIndex(0, 3 + dice), trackIndex(0, 45)];
     Object.assign(g, { phase: 'move', dice, movable: [0] });
-    // Chance puts the super bomb on offer.
+    g.powerRest = {};
     return applyMove(g, 0, () => 0);
   }
 
@@ -1181,6 +1186,7 @@ describe('safe squares and the ambush', () => {
   // Seat 0 is on the power square (its square 5) and picks a power.
   function power(seats: Seat[] = [0, 1]) {
     const g = at(game(seats, { powerSquares: true }), 0, [3, 20]);
+    g.powerRest = {};
     g.power = [trackIndex(0, 5)];
     Object.assign(g, { phase: 'move', dice: 2, movable: [0, 1] });
     return applyMove(g, 0, () => 0).state;
@@ -1262,6 +1268,7 @@ describe('safe squares and the ambush', () => {
 describe('once-a-game powers and the super bomb', () => {
   function power(seats: Seat[] = [0, 1, 2]) {
     const g = at(game(seats, { powerSquares: true }), 0, [3]);
+    g.powerRest = {};
     g.power = [trackIndex(0, 5)];
     Object.assign(g, { phase: 'move', dice: 2, movable: [0] });
     return applyMove(g, 0, () => 0).state;
@@ -1283,19 +1290,33 @@ describe('once-a-game powers and the super bomb', () => {
     assert.deepEqual(availablePowers(later), ['box', 'safe', 'superBomb']);
   });
 
-  test('the super bomb is on offer on a power square only now and then, at random', () => {
-    const land = (r: number) => {
+  test('the super bomb and the zombie come from round 15, never while the dragon is out, and rest 15 rounds after each use', () => {
+    const land = (patch: Partial<GameState> = {}) => {
       const g = at(game([0, 1, 2], { powerSquares: true }), 0, [3]);
       g.power = [trackIndex(0, 5)];
-      Object.assign(g, { phase: 'move', dice: 2, movable: [0] });
-      return applyMove(g, 0, () => r).state;
+      Object.assign(g, { phase: 'move', dice: 2, movable: [0] }, patch);
+      return applyMove(g, 0, () => 0).state;
     };
-    assert.equal(SUPER_BOMB_ODDS, 0.5);
-    assert.ok(availablePowers(land(49)).includes('superBomb'), 'on offer');
-    const off = land(50);
-    assert.deepEqual([off.phase, off.superBombOff, availablePowers(off).includes('superBomb')], ['power', true, false]);
-    assert.throws(() => applyPower(off, 'superBomb'), /not on offer this time/);
-    assert.equal(applyPower(off, 'box').state.phase, 'place', 'the rest are there as usual');
+    assert.deepEqual([POWER_FROM_ROUNDS, POWER_REST_ROUNDS], [15, 15]);
+    // At the start both rest until round 15.
+    const early = land();
+    assert.deepEqual([availablePowers(early).includes('superBomb'), availablePowers(early).includes('zombie')], [false, false]);
+    assert.equal(powerRestLeft(early, 'zombie'), POWER_FROM_ROUNDS);
+    assert.throws(() => applyPower(early, 'superBomb'), /back in 15 rounds/);
+    // From round 15 both are there.
+    const later = land({ turnNo: 1 + POWER_FROM_ROUNDS * 3 });
+    assert.deepEqual([availablePowers(later).includes('superBomb'), availablePowers(later).includes('zombie')], [true, true]);
+    // A pick rests that one, for everyone, 15 rounds; the other is still there.
+    const picked = applyPower(later, 'zombie', () => 0).state;
+    assert.equal(picked.powerRest?.zombie, later.turnNo + POWER_REST_ROUNDS * 3);
+    const next = structuredClone(picked);
+    Object.assign(next, { phase: 'power', turnNo: picked.turnNo + 3 });
+    assert.deepEqual([availablePowers(next).includes('zombie'), availablePowers(next).includes('superBomb'), powerRestLeft(next, 'zombie')], [false, true, POWER_REST_ROUNDS - 1]);
+    // Not while the dragon is on the board.
+    const dragon = land({ turnNo: 1 + POWER_FROM_ROUNDS * 3, dragon: { at: TRACK_AT[40], moved: 0, sixes: 0 } });
+    assert.deepEqual([availablePowers(dragon).includes('superBomb'), availablePowers(dragon).includes('zombie')], [false, false]);
+    assert.throws(() => applyPower(dragon, 'zombie'), /Not while the dragon/);
+    assert.equal(applyPower(dragon, 'box').state.phase, 'place', 'the rest are there as usual');
   });
 
   test('a super bomb also blows up every piece within three squares, ahead or behind, the owner\'s too', () => {
@@ -1516,7 +1537,7 @@ describe('the dragon', () => {
     assert.equal(r.state.dragon?.moved, 4);
     assert.equal(r.state.pieces[1][0], HANGAR);
     assert.equal(r.state.stats[1].lost, 1);
-    assert.equal(eventDuration(r.event, false), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + CAPTURE_MS);
+    assert.equal(eventDuration(r.event), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + CAPTURE_MS);
   });
 
   test('it goes up home columns too, eating what it finds there, and comes back down', () => {
@@ -1648,7 +1669,7 @@ describe('the dragon', () => {
     });
     assert.deepEqual(r.state.pieces[1].slice(0, 3), [HANGAR, blueAt(5), blueAt(8)], 'one away goes; two away stays; a vest saves');
     assert.equal(r.state.dragonAt, g.turnNo + DRAGON_EVERY_ROUNDS * 2);
-    assert.equal(eventDuration(r.event, false), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + CAPTURE_MS + COUNTDOWN_MS, 'with its 1, 2, 3');
+    assert.equal(eventDuration(r.event), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + CAPTURE_MS + COUNTDOWN_MS, 'with its 1, 2, 3');
   });
 });
 
@@ -1663,16 +1684,17 @@ describe('zombies', () => {
     return g;
   };
 
-  test('one comes in from a power square on a random free square, as often as anyone likes', () => {
+  test('one comes in from a power square on a random free square', () => {
     const g = at(game([0, 1, 2], { powerSquares: true }), 0, [3]);
     g.power = [trackIndex(0, 5)];
+    g.powerRest = {};
     Object.assign(g, { phase: 'move', dice: 2, movable: [0] });
     const on = applyMove(g, 0).state;
     assert.equal(on.phase, 'power');
     const r = applyPower(on, 'zombie', () => 0);
     assert.equal(r.event.square, 0, 'the first free square');
     assert.deepEqual([r.state.zombies, r.state.phase, r.state.turn], [[{ at: onTrack(0) }], 'roll', 1]);
-    assert.deepEqual(r.state.usedPowers ?? [], [], 'never used up');
+    assert.deepEqual(r.state.usedPowers ?? [], [], 'never used up, only resting');
   });
 
   test('they go back round the track with every roll, never up a home column, before the dragon', () => {
@@ -1688,7 +1710,7 @@ describe('zombies', () => {
     assert.deepEqual(zombieWalk(onTrack(arrow + 2), 4), [arrow + 1, arrow, arrow - 1, arrow - 2].map(onTrack), 'past the home column');
     assert.deepEqual(r.state.zombies.map((z) => z.at), [6, arrow - 2, 49].map(onTrack));
     assert.equal(r.state.dragon?.at, onTrack(34), 'the dragon moves as usual');
-    assert.equal(eventDuration(r.event, false), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + DRAGON_PAUSE_MS + 4 * STEP_MS.step, 'zombies, then the dragon');
+    assert.equal(eventDuration(r.event), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + DRAGON_PAUSE_MS + 4 * STEP_MS.step, 'zombies, then the dragon');
   });
 
   test('one bites whoever it stops on, back to the hangar; only a king bitten rises as a zombie of its own, on a random free square', () => {
@@ -1702,7 +1724,7 @@ describe('zombies', () => {
     ], 'the roller\'s own pieces too');
     assert.deepEqual([r.state.pieces[0][1], r.state.pieces[1][1], r.state.stats[1].lost], [HANGAR, HANGAR, 1]);
     assert.deepEqual([r.state.zombies, r.event.zombies?.made], [[{ at: onTrack(6) }], []], 'no new zombie for a plain piece');
-    assert.equal(eventDuration(r.event, false), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + CAPTURE_MS);
+    assert.equal(eventDuration(r.event), ROLL_MS + DRAGON_PAUSE_MS + 4 * STEP_MS.step + CAPTURE_MS);
     // A king bitten turns: a new zombie, apart, on the first free square as the rand picks it here.
     g = r.state;
     Object.assign(g, { turn: 0, phase: 'roll' });
@@ -1796,13 +1818,15 @@ describe('zombies', () => {
     const s = applyMove(slay, 0);
     assert.deepEqual(s.event.zombies, [{ i: 0, at: back, atStep: 1, points: DRAGON_PRIZE.king, dragon: true }]);
     assert.deepEqual([s.state.zombies, s.state.dragonStats.slain, s.state.stats[1].dragons, s.state.stats[1].points], [[], 1, 1, DRAGON_PRIZE.king]);
-    // A new dragon comes even with a zombie dragon still about.
+    // No new dragon while a zombie, the zombie dragon too, is about: one big danger at a time.
     const both = game([0, 1], { dragon: true });
     both.zombies = [{ at: onTrack(40), dragon: true }];
     both.dragonAt = both.turnNo + 1;
     const n = applyRoll(both, 3).state;
-    assert.ok(n.dragon, 'a new dragon');
-    assert.equal(n.zombies[0].dragon, true);
+    assert.deepEqual([n.dragon, n.zombies[0].dragon], [null, true]);
+    n.zombies = [];
+    Object.assign(n, { turn: 0, phase: 'roll' });
+    assert.ok(applyRoll(n, 3).state.dragon, 'once they are gone it comes');
   });
 });
 
@@ -1894,29 +1918,32 @@ describe('heroes', () => {
     assert.deepEqual([e.event.to, e.event.hero?.ends, e.state.heroes[0]], [22, true, null]);
   });
 
-  test('a hero that leaves the board rests fourteen rounds before it can come again; the others can come meanwhile', () => {
+  test('a hero that leaves the board rests before it can come again, the strongest longest; the others can come meanwhile', () => {
     // The frost's lap ends: it rests, the archer and wizard don't.
     const end = withHero('frost', 20);
     end.heroTeams[0] = ['frost', 'archer', 'wizard'];
     end.heroes[0]!.left = 2;
     let g = applyMove(rollFor(end, 5), HERO).state;
     assert.equal(g.heroes[0], null);
-    assert.equal(g.heroRest[0].frost, end.turnNo + HERO_REST_ROUNDS * 2);
-    assert.equal(heroRestLeft(g, 0, 'frost'), HERO_REST_ROUNDS);
+    assert.equal(g.heroRest[0].frost, end.turnNo + HERO_REST.frost * 2);
+    assert.equal(heroRestLeft(g, 0, 'frost'), HERO_REST.frost);
     rollFor(g, 6);
     assert.deepEqual(g.movable, [0, 1, 2, 3, LAUNCH + 1, LAUNCH + 2], 'pieces, but not the frost again yet');
     // A round short it still rests; after all of them it can come.
-    assert.equal(HERO_REST_ROUNDS, 14);
-    g.turnNo = end.turnNo + (HERO_REST_ROUNDS - 1) * 2;
+    assert.deepEqual(
+      [HERO_REST.archer, HERO_REST.thief, HERO_REST.death, HERO_REST.wizard, HERO_REST.engineer, HERO_REST.frost, HERO_REST.rider, HERO_REST.trickster, HERO_REST.guardian, HERO_REST.healer, HERO_REST.jester],
+      [24, 20, 16, 16, 16, 12, 12, 12, 8, 8, 8],
+    );
+    g.turnNo = end.turnNo + (HERO_REST.frost - 1) * 2;
     assert.deepEqual([heroRestLeft(g, 0, 'frost'), rollFor(g, 6).movable], [1, [0, 1, 2, 3, LAUNCH + 1, LAUNCH + 2]]);
-    g.turnNo = end.turnNo + HERO_REST_ROUNDS * 2;
+    g.turnNo = end.turnNo + HERO_REST.frost * 2;
     assert.deepEqual([heroRestLeft(g, 0, 'frost'), rollFor(g, 6).movable], [0, [0, 1, 2, 3, LAUNCH, LAUNCH + 1, LAUNCH + 2]]);
     // Knocked out counts as leaving, too.
     const shot = withHero('thief', 30);
     at(shot, 1, [blueAt(28)]);
     Object.assign(shot, { turn: 1, phase: 'move', dice: 2, movable: [0] });
     const out = applyMove(shot, 0).state;
-    assert.deepEqual([out.heroes[0], out.heroRest[0].thief], [null, shot.turnNo + HERO_REST_ROUNDS * 2]);
+    assert.deepEqual([out.heroes[0], out.heroRest[0].thief], [null, shot.turnNo + HERO_REST.thief * 2]);
   });
 
   test('the archer goes either way and knocks out what it lands on; whoever lands on a hero gets HERO_KILL, GUARDIAN_KILL for the guardian', () => {
@@ -1993,41 +2020,89 @@ describe('heroes', () => {
     assert.equal(placed.state.turn, 1, 'and the turn goes on');
   });
 
-  test('the guardian goes in the place of its pieces up to two squares away, once; bombs still get them', () => {
+  test('the guardian keeps its pieces up to two squares away safe while it is on the board, and stays; bombs still get them', () => {
     // Yellow's pieces on squares 21 (next to the guardian on 20), 23 (three away) and 22 (two away).
     const g = withHero('guardian', 20);
     at(g, 0, [20, 22, 21]);
     at(g, 1, [blueAt(18)]);
     assert.deepEqual(planMove(g, 1, 0, 5)!.captures.map((c) => [c.seat, c.piece]), [[0, 1]], 'three away is on its own');
     const plan = planMove(g, 1, 0, 3)!;
-    assert.deepEqual(plan.captures.map((c) => [c.seat, c.piece, c.from, c.points, c.sacrifice]), [[0, HERO, 20, GUARDIAN_KILL, true]]);
-    assert.deepEqual(plan.heroSaves, [{ seat: 0, piece: 0, square: 21, by: 'guardian' }]);
+    assert.deepEqual([plan.captures, plan.heroSaves], [[], [{ seat: 0, piece: 0, square: 21, by: 'guardian' }]]);
     Object.assign(g, { turn: 1, phase: 'move', dice: 3, movable: [0] });
     const once = applyMove(g, 0).state;
-    assert.deepEqual([once.pieces[0][0], once.heroes[0], once.stats[1].points], [20, null, GUARDIAN_KILL]);
-    // Two pieces on one square are both kept, by the one sacrifice.
-    const two = withHero('guardian', 20);
-    at(two, 0, [21, 21]);
-    at(two, 1, [blueAt(19)]);
-    const both = planMove(two, 1, 0, 3)!;
-    assert.deepEqual([both.heroSaves?.length, both.captures.map((c) => c.piece)], [2, [HERO]]);
+    assert.deepEqual([once.pieces[0][0], once.heroes[0]?.kind, once.stats[1].points, once.pieces[1][0]], [20, 'guardian', 0, blueAt(21)], 'nobody goes; they share the square');
+    // Again and again.
+    at(once, 1, [blueAt(20)]);
+    Object.assign(once, { turn: 1, phase: 'move', dice: 1, movable: [0] });
+    assert.deepEqual(planMove(once, 1, 0, 1)!.captures, []);
+    // The guardian itself can be knocked out, for GUARDIAN_KILL.
+    const self = withHero('guardian', 20);
+    at(self, 1, [blueAt(18)]);
+    assert.deepEqual(planMove(self, 1, 0, 2)!.captures.map((c) => [c.piece, c.points]), [[HERO, GUARDIAN_KILL]]);
+    assert.deepEqual([HERO_KILL, GUARDIAN_KILL], [8, 12]);
     // A bomb gets a piece next to the guardian all the same.
     const b = withHero('guardian', 20);
     at(b, 0, [18]);
     b.bombs = [{ square: 21, owner: 1 }];
     assert.deepEqual([planMove(b, 0, 0, 2)!.to, planMove(b, 0, 0, 2)!.bombed?.saved], [HANGAR, false]);
-    // The dragon doesn't eat the piece: it eats the guardian.
+    // The dragon doesn't eat the piece, nor the guardian.
     const d = withHero('guardian', 20, { dragon: true });
     at(d, 0, [20]);
     d.dragon = { at: cell(19), moved: 0, sixes: 0 };
     const r = applyRoll(d, 2);
-    assert.deepEqual([r.event.dragon?.to, r.event.dragon?.eaten, r.event.dragon?.saved], [cell(21), [{ seat: 0, piece: HERO, from: 20 }], [{ seat: 0, piece: 0, square: 21, by: 'guardian' }]]);
-    assert.deepEqual([r.state.pieces[0][0], r.state.heroes[0]], [20, null]);
+    assert.deepEqual([r.event.dragon?.to, r.event.dragon?.eaten, r.event.dragon?.saved], [cell(21), [], [{ seat: 0, piece: 0, square: 21, by: 'guardian' }]]);
+    assert.deepEqual([r.state.pieces[0][0], r.state.heroes[0]?.kind], [20, 'guardian']);
+    // Nor does a zombie bite it.
+    const z = withHero('guardian', 20);
+    at(z, 0, [20]);
+    z.zombies = [{ at: TRACK_AT[25] }];
+    const zr = applyRoll(z, 4);
+    assert.deepEqual([zr.state.pieces[0][0], zr.event.zombies?.bitten, zr.event.zombies?.saved], [20, [], [{ seat: 0, piece: 0, square: 21, by: 'guardian' }]]);
     // From the takeoff spot it watches over nothing.
     const waiting = withHero('guardian', HERO_START);
     at(waiting, 0, [1]);
     at(waiting, 1, [sameSquare(0, 1, 1) - 2]);
     assert.deepEqual(planMove(waiting, 1, 0, 2)!.captures.map((c) => [c.seat, c.piece]), [[0, 0]]);
+  });
+
+  test('the dragon rider hunts zombies: it knocks them out where it stops, and goes in its pieces\' place against a bite', () => {
+    const g = withHero('rider', 30);
+    g.zombies = [{ at: TRACK_AT[33] }, { at: TRACK_AT[33] }];
+    const r = applyMove(rollFor(g, 3), HERO);
+    assert.deepEqual([r.event.zombies?.map((z) => z.points), r.state.zombies, r.state.stats[0].points], [[ZOMBIE_KILL, ZOMBIE_KILL], [], 2 * ZOMBIE_KILL]);
+    // A zombie dragon pays it a king's prize.
+    const zd = withHero('rider', 30);
+    zd.zombies = [{ at: TRACK_AT[33], dragon: true }];
+    assert.equal(applyMove(rollFor(zd, 3), HERO).event.zombies?.[0].points, DRAGON_PRIZE.king);
+    // A bite on one of its pieces anywhere on the track: the rider goes instead.
+    const b = withHero('rider', 10);
+    at(b, 0, [21]);
+    b.zombies = [{ at: TRACK_AT[26] }];
+    const bit = applyRoll(b, 4);
+    assert.deepEqual([bit.event.zombies?.bitten, bit.event.zombies?.saved, bit.state.pieces[0][0], bit.state.heroes[0]], [[{ seat: 0, piece: HERO, from: 10, by: 0 }], [{ seat: 0, piece: 0, square: 22, by: 'rider' }], 21, null]);
+  });
+
+  test('the frost freezes the dragon and zombies within two squares where it stops, for the next few rolls', () => {
+    const g = withHero('frost', 30, { dragon: true });
+    g.dragon = { at: cell(35), moved: 0, sixes: 0 };
+    g.zombies = [{ at: TRACK_AT[31] }, { at: TRACK_AT[40] }];
+    const r = applyMove(rollFor(g, 3), HERO);
+    assert.deepEqual(r.event.hero?.stilled, { zombies: [0], dragon: true });
+    assert.deepEqual([r.state.dragon?.frozen, r.state.zombies.map((z) => z.frozen)], [FROST_STILL_ROLLS, [FROST_STILL_ROLLS, undefined]]);
+    // They stand still, and bite and eat nobody, for FROST_STILL_ROLLS rolls, anyone's.
+    let s = r.state;
+    at(s, 1, [blueAt(27)]);
+    for (let k = 1; k <= FROST_STILL_ROLLS; k++) {
+      Object.assign(s, { phase: 'roll' });
+      const roll = applyRoll(s, 4);
+      assert.deepEqual([roll.event.dragon, roll.event.zombies?.moves[0].frozen, roll.event.zombies?.bitten], [undefined, true, []], `roll ${k}`);
+      s = roll.state;
+    }
+    assert.deepEqual([s.dragon?.frozen, s.zombies[0].frozen, s.dragon?.at, s.zombies[0].at], [0, 0, cell(35), TRACK_AT[31]]);
+    Object.assign(s, { phase: 'roll' });
+    const free = applyRoll(s, 4);
+    assert.deepEqual([free.event.zombies?.moves[0].steps, free.event.dragon?.steps, free.event.zombies?.bitten.map((b) => b.seat)], [4, 4, [1]], 'then they go on');
+    assert.equal(FROST_STILL_ROLLS, 4);
   });
 
   test('the frost freezes other colours within two squares of where it stops, for five of their turns', () => {
@@ -2291,29 +2366,25 @@ describe('heroes', () => {
     assert.equal(planMove(edge, 1, 0, 5), null);
   });
 
-  test('the trickster lets its player swap a piece with the one that knocked out theirs, before their next roll, once a life', () => {
+  test('the trickster lets its player swap one of their pieces with any other colour\'s, before a roll, once a life', () => {
     // Yellow's 19 is a square blue passed long ago: sending blue's piece there costs blue as much as yellow gains.
     const g = withHero('trickster', 40);
-    at(g, 0, [19, 30]);
-    at(g, 1, [blueAt(29)]);
-    Object.assign(g, { turn: 1, phase: 'move', dice: 2, movable: [0] });
-    let s = applyMove(g, 0).state;
-    assert.deepEqual([s.turn, s.phase, s.trick], [0, 'roll', { by: 0, seat: 1, piece: 0 }]);
-    assert.deepEqual(trickOptions(s), [0], 'the piece still on the track');
-    assert.equal(chooseTrick(s), 0, 'a bot takes a swap that pays');
-    const t = applyTrick(s, 0);
+    at(g, 0, [19, 52]);
+    at(g, 1, [blueAt(31), HANGAR]);
+    Object.assign(g, { turn: 0, phase: 'roll' });
+    assert.deepEqual(trickOptions(g), [0], 'a piece on the track; not one in its home column');
+    assert.deepEqual(trickTargets(g, 0), [{ seat: 1, piece: 0 }]);
+    assert.deepEqual(chooseTrick(g), { piece: 0, other: { seat: 1, piece: 0 } }, 'a bot takes a swap that pays');
+    const t = applyTrick(g, 0, { seat: 1, piece: 0 });
     assert.deepEqual([t.state.pieces[0][0], t.state.pieces[1][0]], [30, blueAt(20)], 'each where the other was');
-    assert.deepEqual([t.state.heroes[0]?.used, t.state.trick, t.state.phase, t.state.turn], [true, null, 'roll', 0], 'then they roll');
+    assert.deepEqual([t.state.heroes[0]?.used, t.state.phase, t.state.turn], [true, 'roll', 0], 'then they roll');
     assert.deepEqual(t.event, { type: 'trick', seat: 0, piece: 0, from: 19, to: 30, other: { seat: 1, piece: 0, from: blueAt(31), to: blueAt(20) } });
-    assert.throws(() => applyTrick(t.state, 0), /cannot swap/);
-    // Rolling instead lets the chance go.
-    assert.equal(applyRoll(s, 3).state.trick, null);
-    // Once a life: a spent trickster sets up no swap.
-    s = structuredClone(t.state);
-    at(s, 1, [blueAt(29)]);
-    s.pieces[0][1] = 30;
-    Object.assign(s, { turn: 1, phase: 'move', dice: 2, movable: [0] });
-    assert.equal(applyMove(s, 0).state.trick, null);
+    // Once a life.
+    assert.deepEqual(trickOptions(t.state), []);
+    assert.throws(() => applyTrick(t.state, 0, { seat: 1, piece: 0 }), /cannot swap/);
+    // Only before the roll, and only on the player's own turn.
+    assert.deepEqual(trickOptions(applyRoll(structuredClone(g), 3).state), []);
+    assert.throws(() => applyTrick(g, 0, { seat: 1, piece: 1 }), /cannot swap/, 'not with a piece in its hangar');
   });
 
   test("a player with every piece home isn't out: they take turns and play their heroes", () => {
@@ -2338,9 +2409,35 @@ describe('heroes', () => {
 });
 
 describe('unplayable rolls', () => {
-  test('without a bot, an unplayable roll is not held', () => {
+  test('an unplayable roll is not held, bots or not', () => {
     const { event } = applyRoll(game([0, 1]), 3);
-    assert.equal(eventDuration(event), ROLL_MS + PASS_HOLD_MS);
-    assert.equal(eventDuration(event, false), ROLL_MS);
+    assert.equal(eventDuration(event), ROLL_MS);
   });
 });
+
+describe('the end of the game', () => {
+  test('20 rounds after the second player brings every piece home, the game ends, the rest ranked by how far they came', () => {
+    let g = game([0, 1, 2, 3]);
+    at(g, 0, [GOAL, GOAL, GOAL, GOAL]);
+    g.ranking = [0];
+    at(g, 1, [GOAL, GOAL, GOAL, GOAL - 1]);
+    // The other two can't move with a 3: seat 2 has a piece home, seat 3 none.
+    at(g, 2, [GOAL]);
+    at(g, 3, []);
+    Object.assign(g, { turn: 1, phase: 'move', dice: 1, movable: [3] });
+    const second = applyMove(g, 3);
+    assert.equal(ENDGAME_ROUNDS, 20);
+    // Seats 0 and 1 are home and have no heroes, so two players take turns: 20 rounds are 40 turns.
+    assert.deepEqual([second.state.ranking, second.state.endsAt, second.state.phase], [[0, 1], g.turnNo + ENDGAME_ROUNDS * 2, 'roll']);
+    g = second.state;
+    while (g.phase !== 'over' && g.turnNo < second.state.endsAt! + 5) g = applyRoll(g, 3).state;
+    assert.deepEqual([g.phase, g.turnNo, g.ranking], ['over', second.state.endsAt, [0, 1, 2, 3]]);
+    assert.equal(g.standings.length, 4);
+    // With playing until the first one home, it ends at once as before.
+    const first = game([0, 1, 2], { playUntil: 'winner' });
+    at(first, 0, [GOAL, GOAL, GOAL, GOAL - 1]);
+    Object.assign(first, { phase: 'move', dice: 1, movable: [3] });
+    assert.deepEqual([applyMove(first, 3).state.phase, applyMove(first, 3).state.endsAt], ['over', null]);
+  });
+});
+

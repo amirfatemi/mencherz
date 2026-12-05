@@ -10,7 +10,9 @@ import {
   HERO_TEAM,
   LAUNCH,
   MAX_ZOMBIES,
+  RESTING_POWERS,
   availablePowers,
+  powerRestLeft,
   distinctMoves,
   freeSquares,
   placeOptions,
@@ -54,14 +56,14 @@ const POWER_BUTTONS: { choice: PowerChoice; label: string; className: string; ti
     choice: 'superBomb',
     label: '💥 Super bomb',
     className: 'btn danger',
-    title: 'Whoever lands on it blows up, with every piece within three squares ahead or behind. It comes up only now and then, by chance.',
+    title: 'Whoever lands on it blows up, with every piece within three squares ahead or behind. From round 15, never while the dragon is out, and 15 rounds apart.',
   },
   {
     choice: 'zombie',
     label: '🧟 Zombie',
     className: 'btn ghost',
     title:
-      'A zombie comes in on a random square and goes backwards with every roll, before the dragon, until someone knocks it out (+2). Whoever it stops on goes home, yours too; a king bitten rises as another zombie.',
+      'A zombie comes in on a random square and goes backwards with every roll, before the dragon, until someone knocks it out (+2). Whoever it stops on goes home, yours too; a king bitten rises as another zombie. From round 15, never while the dragon is out, and 15 rounds apart.',
   },
 ];
 
@@ -130,7 +132,7 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
   // On a shared device the turn belongs to whoever is holding it, so say their name.
   const you = mySeat === game.turn ? 'You' : seatName(view.seats, game.turn);
   const canRoll = myTurn && game.phase === 'roll' && !busy;
-  // The trickster's swap, before rolling: the viewer's pieces that can swap with the piece that knocked theirs out.
+  // The trickster's swap, before rolling: the viewer's pieces that can swap with another colour's.
   const trickable = canRoll ? trickOptions(game) : [];
   // Who wears a vest from a magic box is picked on the board, like a move.
   const givingVest = myTurn && game.phase === 'vest' && !busy;
@@ -199,9 +201,7 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
   const held = stream.held;
   const heldText = held && !over ? `${held.seat === mySeat ? 'You' : seatName(view.seats, held.seat)} rolled ${held.value} — no move` : null;
   let status: string;
-  if (held?.wait && heldText) {
-    status = heldText;
-  } else if (paused) {
+  if (paused) {
     status = isHost ? '⏸ Game paused' : `⏸ Paused by ${hostName}`;
   } else if (over) {
     const top = game.standings[0];
@@ -237,7 +237,7 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
     status =
       game.phase === 'roll'
         ? trickable.length
-          ? `🎩 ${whose} trickster: tap one of your 🎩 pieces to swap it with the one that knocked yours out, or roll`
+          ? `🎩 ${whose} trickster: tap one of your 🎩 pieces, then another colour's piece to swap them (once) — or roll`
           : `${whose} turn — roll the dice`
         : launches.length
           ? `${you} rolled ${game.dice} — pick a piece, or 🦸 in your hangar for a hero`
@@ -275,11 +275,11 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
     status = `${turnName} ${thinking}…`;
   }
   // Among people a missed roll doesn't hold anyone up: it stays on the dice while the next player goes.
-  if (heldText && !held?.wait && !paused) status = `${heldText} · ${status}`;
+  if (heldText && !paused) status = `${heldText} · ${status}`;
 
   // The dice shows a roll as soon as it stops (while the dragon moves with it) and until its move is made,
-  // then goes blank for the next roll. A roll that couldn't be played stays up for a few seconds (held) in
-  // the colour of whoever rolled it.
+  // then goes blank for the next roll. A roll that couldn't be played stays up (held), in the colour of whoever
+  // rolled it, until the next roll.
   const rolled = (stream.rolling || stream.landed) && stream.lastRoll ? stream.lastRoll : null;
   const diceSeat = rolled ? rolled.seat : (held?.seat ?? game.turn);
   const diceValue = stream.landed && rolled ? rolled.value : game.phase === 'move' ? game.dice : (held?.value ?? null);
@@ -305,7 +305,7 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
             onMove={(p) => act(givingVest ? 'game:vest' : 'game:move', p)}
             onTarget={(sq) => act(hidingBox ? 'game:box' : placing ? 'game:place' : 'game:bomb', sq)}
             trickable={trickable}
-            onTrick={(p) => send(call('game:trick', { code: view.code, piece: p }))}
+            onTrick={(p, o) => send(call('game:trick', { code: view.code, piece: p, seat: o.seat, other: o.piece }))}
           />
           {stream.reveal && <BoxRevealCard key={stream.reveal.key} reveal={stream.reveal} seats={view.seats} />}
           {stream.banner && (
@@ -409,27 +409,26 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
               ) : pickingPower ? (
                 <div className="power-choices">
                   {POWER_BUTTONS.map((b) => {
-                    const used = !availablePowers(game).includes(b.choice);
-                    const full = b.choice === 'zombie';
-                    const luck = b.choice === 'superBomb';
+                    // Why a power can't be picked now: used up, resting, the dragon about, or no room for a zombie.
+                    const off = availablePowers(game).includes(b.choice)
+                      ? null
+                      : !RESTING_POWERS.includes(b.choice)
+                        ? { tag: 'used', title: 'Already used this game: each bridge and the ambush can be picked only once' }
+                        : game.dragon
+                          ? { tag: '🐉', title: 'Not while the dragon is on the board' }
+                          : powerRestLeft(game, b.choice)
+                            ? { tag: `⏳ ${powerRestLeft(game, b.choice)} rounds`, title: `Back in ${powerRestLeft(game, b.choice)} rounds` }
+                            : { tag: 'full', title: `No room for another zombie: ${MAX_ZOMBIES} at most` };
                     return (
                       <button
                         key={b.choice}
-                        className={b.className}
-                        disabled={used}
+                        className={`${b.className}${off ? ' power-off' : ''}`}
+                        disabled={!!off}
                         onClick={() => (b.choice === 'ambush' ? setPickingAmbush(true) : pickPower(b.choice))}
-                        title={
-                          used
-                            ? full
-                              ? `No room for another zombie: ${MAX_ZOMBIES} at most`
-                              : luck
-                                ? 'The super bomb comes up on a power square only now and then, by chance: not this time'
-                                : 'Already used this game: each bridge and the ambush can be picked only once'
-                            : b.title
-                        }
+                        title={off ? off.title : b.title}
                       >
                         {b.label}
-                        {used ? (full ? ' · full' : luck ? ' · not this time' : ' · used') : ''}
+                        {off ? ` · ${off.tag}` : ''}
                       </button>
                     );
                   })}

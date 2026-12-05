@@ -7,6 +7,7 @@ import {
   type AccountStatus,
   type AdminUserRow,
   type Captcha,
+  type HeroStat,
   type LeaderRow,
   type LeaderSort,
   type PairCode,
@@ -169,6 +170,12 @@ export function createAuth(
     `),
     medalsOf: db.prepare('SELECT medals FROM users WHERE id = ?'),
     setMedals: db.prepare('UPDATE users SET medals = ? WHERE id = ?'),
+    heroPick: db.prepare(`INSERT INTO hero_stats (kind, picks) VALUES (?, 1) ON CONFLICT(kind) DO UPDATE SET picks = picks + 1`),
+    heroGame: db.prepare(`
+      INSERT INTO hero_stats (kind, games, wins) VALUES (?, 1, ?)
+      ON CONFLICT(kind) DO UPDATE SET games = games + 1, wins = wins + excluded.wins
+    `),
+    heroStats: db.prepare(`SELECT kind, picks, games, wins FROM hero_stats ORDER BY picks DESC, kind`),
     recordNpc: db.prepare(`
       INSERT INTO npc_stats (id, games_played, wins, total_points, total_captures, total_lost, total_minutes) VALUES (?, 1, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET games_played = games_played + 1, wins = wins + excluded.wins,
@@ -441,6 +448,18 @@ export function createAuth(
       const status = row ? statusOf(row) : 'disabled';
       if (status === 'pending') throw new InputError(`${who} is waiting for an admin to approve it. Until then it can't create or join games.`);
       if (status === 'disabled') throw new InputError(`${who} has been disabled by an admin, so it can't create or join games.`);
+    },
+    /** A person picked these heroes for a game. */
+    recordHeroPick(kinds: readonly string[]) {
+      for (const k of kinds) q.heroPick.run(k);
+    },
+    /** A person's finished game with these heroes, and whether they won it. */
+    recordHeroGame(kinds: readonly string[], won: boolean) {
+      for (const k of kinds) q.heroGame.run(k, won ? 1 : 0);
+    },
+    /** How often people picked each hero, and how those games went (for the admin). */
+    heroStats(): HeroStat[] {
+      return (q.heroStats.all() as Record<string, unknown>[]).map((r) => ({ kind: String(r.kind), picks: Number(r.picks), games: Number(r.games), wins: Number(r.wins) }));
     },
     /** A computer player's ('bot:<character>') or the dragon's ('dragon') game, for the leaderboard. */
     recordNpc(id: string, won: boolean, stats: { points: number; captures: number; lost: number; minutes: number }) {

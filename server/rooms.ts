@@ -365,7 +365,7 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
     room.game = result.state;
     room.events.push(result.event);
     if (room.events.length > MAX_EVENTS) room.events.splice(0, room.events.length - MAX_EVENTS);
-    room.busyUntil = Date.now() + scaled(eventDuration(result.event, holdsPasses(room)));
+    room.busyUntil = Date.now() + scaled(eventDuration(result.event));
     room.updatedAt = Date.now();
     if (result.state.phase === 'over') finish(room);
     save(room);
@@ -375,7 +375,6 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
   }
 
   /** With a computer playing, an unplayable roll stays up a while; among people the next one just rolls. */
-  const holdsPasses = (room: Room) => room.seats.some((s) => s.kind === 'bot');
 
   function reactionsOf(room: Room, event: GameEvent): ShownReaction[] | undefined {
     if (!room.settings.gifs) return undefined;
@@ -388,8 +387,15 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
     room.finishedAt ??= Date.now();
     if (room.statsRecorded || !room.game) return;
     room.statsRecorded = true;
-    if (peopleIn(room.seats) < RANKED_MIN_PEOPLE) return;
     const winner = room.game.standings[0] ?? room.game.ranking[0];
+    // How the heroes people picked did, in any finished game.
+    if (room.game.standings.length) {
+      room.seats.forEach((s, i) => {
+        const team = room.game!.heroTeams?.[i] ?? [];
+        if (s.kind === 'human' && !s.left && team.length) auth.recordHeroGame(team, i === winner);
+      });
+    }
+    if (peopleIn(room.seats) < RANKED_MIN_PEOPLE) return;
     const minutes = Math.max(1, Math.round(playedMs(room) / 60000));
     room.seats.forEach((s, i) => {
       const st = room.game!.stats[i];
@@ -434,7 +440,7 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
       else if (a.type === 'power') commit(room, applyPower(g, a.choice, rand, a.over));
       else if (a.type === 'vest') commit(room, applyVest(g, a.piece, rand));
       else if (a.type === 'hero') commit(room, applyHero(g, a.kinds));
-      else if (a.type === 'trick') commit(room, applyTrick(g, a.piece));
+      else if (a.type === 'trick') commit(room, applyTrick(g, a.piece, a.other));
     } catch (err) {
       console.error(`Auto move failed in ${room.code}:`, err);
     }
@@ -742,7 +748,7 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
       handler((req) => {
         const room = getRoom(req?.code);
         requireTurn(room, user);
-        commit(room, applyTrick(room.game!, Number(req?.piece)));
+        commit(room, applyTrick(room.game!, Number(req?.piece), { seat: parseSeat(req?.seat), piece: Number(req?.other) }));
         return null;
       }),
     );
@@ -824,7 +830,10 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
         requireTurn(room, user);
         const kinds = req?.kinds as HeroKind[];
         if (!Array.isArray(kinds) || !kinds.every((k) => HERO_KINDS.includes(k))) throw new InputError('Unknown hero');
+        const picker = room.seats[room.game!.turn];
         commit(room, applyHero(room.game!, kinds));
+        // What people pick, to balance the heroes by.
+        if (picker?.kind === 'human') auth.recordHeroPick(kinds);
         return null;
       }),
     );

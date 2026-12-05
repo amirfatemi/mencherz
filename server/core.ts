@@ -104,6 +104,12 @@ export function createGameServer(config: CoreConfig) {
           return auth.json(history.handle(request));
         }
         if (path.startsWith('/admin/backup') || path === '/admin/restore') return await backups(request, path);
+        if (path === '/admin/heroes' && request.method === 'GET') {
+          const user = auth.userFromCookieHeader(request.headers.get('cookie'));
+          if (!user) return auth.json({ error: 'Not signed in' }, 401);
+          if (!user.isAdmin) return auth.json({ error: 'Admins only' }, 403);
+          return auth.json(auth.heroStats());
+        }
         return (await auth.handle(request, ip)) ?? auth.json({ error: 'Not found' }, 404);
       } catch (err) {
         console.error(err);

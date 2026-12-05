@@ -55,6 +55,7 @@ import {
   charmMove,
   charmedBy,
   heroRestLeft,
+  trickTargets,
   isKing,
   planMove,
   ambushStart,
@@ -487,7 +488,19 @@ function AmbushMark({ over, rounds }: { over: Seat; rounds: number }) {
 }
 
 /** The dragon, with how many squares of its lap it has left before it explodes. */
-function DragonIcon({ x, y, left }: { x: number; y: number; left: number }) {
+/** A frost mage's ice on the dragon or a zombie: it stands still for a few rolls. */
+function StillMark({ r }: { r: number }) {
+  return (
+    <g pointerEvents="none">
+      <circle r={r} fill="rgba(129, 212, 250, 0.5)" stroke="#4fc3f7" strokeWidth={2} />
+      <text textAnchor="middle" dominantBaseline="central" fontSize={r * 0.9}>
+        ❄️
+      </text>
+    </g>
+  );
+}
+
+function DragonIcon({ x, y, left, frozen }: { x: number; y: number; left: number; frozen?: number }) {
   return (
     <g className="dragon" transform={`translate(${x} ${y})`} pointerEvents="none">
       <title>{`The dragon — it moves with every roll, up home columns too, eats what it stops on, and two sixes in a row leave a bomb. Land on it with your king for +${DRAGON_PRIZE.king}; any other piece gets +${DRAGON_PRIZE.piece}. Slain or exploded, another comes ${DRAGON_EVERY_ROUNDS} rounds later. ${left} squares until it has been round the board and explodes.`}</title>
@@ -505,6 +518,12 @@ function DragonIcon({ x, y, left }: { x: number; y: number; left: number }) {
           {left}
         </text>
       </g>
+      {!!frozen && (
+        <g>
+          <title>{`Frozen by a frost mage: it stands still for ${frozen} more rolls`}</title>
+          <StillMark r={CELL * 0.6} />
+        </g>
+      )}
     </g>
   );
 }
@@ -513,7 +532,7 @@ function DragonIcon({ x, y, left }: { x: number; y: number; left: number }) {
  * A zombie, going back along the board with every roll, with how many stand together; the zombie dragon (a dragon
  * a zombie bit) bigger, sickly green, with a zombie badge.
  */
-function ZombieIcon({ x, y, dragon, count, lift = 0 }: { x: number; y: number; dragon?: boolean; count: number; lift?: number }) {
+function ZombieIcon({ x, y, dragon, count, frozen, lift = 0 }: { x: number; y: number; dragon?: boolean; count: number; frozen?: number; lift?: number }) {
   const r = dragon ? CELL * 0.56 : CELL * 0.42;
   return (
     <g className={`zombie${dragon ? ' zombie-dragon' : ''}`} transform={`translate(${x} ${y - lift * CELL * 0.3})`} pointerEvents="none">
@@ -534,6 +553,7 @@ function ZombieIcon({ x, y, dragon, count, lift = 0 }: { x: number; y: number; d
           🧟
         </text>
       )}
+      {!!frozen && <StillMark r={r * 1.05} />}
       {count > 1 && (
         <g transform={`translate(${r * 0.85} ${-r * 0.85})`}>
           <circle r={CELL * 0.2} fill="#33691e" stroke="#fff" strokeWidth={2} />
@@ -576,9 +596,9 @@ interface BoardProps {
   dropped?: Bomb | null;
   onMove: (piece: number) => void;
   onTarget: (square: number) => void;
-  /** The viewer's pieces their trickster can swap now, and the piece that knocked one of theirs out. */
+  /** The viewer's pieces their trickster can swap now: a tap picks one, a tap on another colour's piece swaps them. */
   trickable?: number[];
-  onTrick?: (piece: number) => void;
+  onTrick?: (piece: number, other: { seat: Seat; piece: number }) => void;
 }
 
 interface Item {
@@ -672,6 +692,10 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
   // The heroes to launch, shown over the hangar after a tap on its fifth piece.
   const [benchOpen, setBenchOpen] = useState(false);
   const [bombHover, setBombHover] = useState<number | null>(null);
+  // The trickster's swap: the viewer's piece picked first, then the other colours' pieces it can swap with.
+  const [trickFrom, setTrickFrom] = useState<number | null>(null);
+  useEffect(() => setTrickFrom(null), [game.seq]);
+  const trickTo = trickFrom !== null && trickable.includes(trickFrom) ? trickTargets(game, trickFrom) : [];
   const hovered = previewMove != null && movable.includes(previewMove) ? previewMove : hover !== null && movable.includes(hover) ? hover : null;
   useEffect(() => {
     setHover(null);
@@ -1001,7 +1025,7 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
             const wall = !it.animated && !!game.rules.walls && isOnTrack(at) && game.pieces[it.seat].filter((q) => q === at).length > 1;
             // The trickster's swap: the viewer's pieces that can swap, and the one they'd swap with.
             const swap = !it.animated && it.charmBy === undefined && it.seat === game.turn ? it.pieces.find((p) => trickable.includes(p)) : undefined;
-            const target = !it.animated && trickable.length > 0 && game.trick?.seat === it.seat && it.pieces.includes(game.trick.piece);
+            const target = !it.animated && it.charmBy === undefined ? trickTo.find((t) => t.seat === it.seat && it.pieces.includes(t.piece)) : undefined;
             return (
               <Piece
                 key={it.key}
@@ -1017,15 +1041,21 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
                 spin={it.spin}
                 size={PIECE_SIZE}
                 count={it.pieces.length}
-                movable={canMove || swap !== undefined}
+                movable={canMove || swap !== undefined || target !== undefined}
                 frozen={!it.animated && it.pieces.some((p) => (game.frozen?.[it.seat]?.[p] ?? 0) > 0)}
                 reversed={!it.animated && it.pieces.some((p) => (game.reversed?.[it.seat]?.[p] ?? 0) > 0)}
-                trick={swap !== undefined || target}
+                trick={(swap !== undefined && (trickFrom === null || trickFrom === swap)) || target !== undefined}
                 king={!!game.rules.kings && it.pieces.includes(KING_PIECE)}
                 vest={it.pieces.some((p) => (game.vested?.[it.seat]?.[p] ?? 0) > 0)}
                 wall={wall}
                 onClick={
-                  swap !== undefined ? () => onTrick?.(swap) : canMove ? () => (TOUCH && hovered !== mover ? setHover(mover) : onMove(mover)) : undefined
+                  target !== undefined && trickFrom !== null
+                    ? () => onTrick?.(trickFrom, target)
+                    : swap !== undefined
+                      ? () => setTrickFrom((f) => (f === swap ? null : swap))
+                      : canMove
+                        ? () => (TOUCH && hovered !== mover ? setHover(mover) : onMove(mover))
+                        : undefined
                 }
                 onHover={canMove && !TOUCH ? (on) => setHover(on ? mover : null) : undefined}
                 label={canMove ? (it.charmBy !== undefined ? 'Move the charmed piece' : `Move piece ${piece! + 1}${it.pieces.length > 1 ? ` (${it.pieces.length} here)` : ''}`) : undefined}
@@ -1177,7 +1207,7 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
           (() => {
             const at = anim?.pieces.get('dragon') ?? dragonPoint(game.dragon.at);
             const p = toPx(at, rot);
-            return <DragonIcon x={p.x} y={p.y} left={DRAGON_PATH.length - game.dragon.moved} />;
+            return <DragonIcon x={p.x} y={p.y} left={DRAGON_PATH.length - game.dragon.moved} frozen={game.dragon.frozen} />;
           })()}
 
         {/* The zombies: those standing together drawn once, with how many; each its own while it moves. */}
@@ -1188,7 +1218,7 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
           if (!a && all.some((o, j) => j < i && still(j) && !o.dragon && !z.dragon && o.at === z.at)) return null;
           const count = a || z.dragon ? 1 : all.filter((o, j) => still(j) && !o.dragon && o.at === z.at).length;
           const p = toPx(a ?? dragonPoint(z.at), rot);
-          return <ZombieIcon key={`zombie${i}`} x={p.x} y={p.y} dragon={z.dragon} count={count} lift={a?.lift} />;
+          return <ZombieIcon key={`zombie${i}`} x={p.x} y={p.y} dragon={z.dragon} count={count} frozen={z.frozen} lift={a?.lift} />;
         })}
 
         {/* A light tint for the dark night, a haze for fog. */}

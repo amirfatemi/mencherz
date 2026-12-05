@@ -162,9 +162,12 @@ export const EVENT_BOOST = 1.2;
 /** The bounty on the points leader: what it starts at, what each round in the lead adds, and its most. */
 export const BOUNTY = { start: 3, perRound: 1, max: 8 } as const;
 
+/** Once the second player has brought every piece home, the game goes on this many rounds, then ends. */
+export const ENDGAME_ROUNDS = 20;
+
 /** Rounds before the first dragon comes, and after one is slain (whoever slays it) or explodes. */
-export const DRAGON_FIRST_ROUNDS = 10;
-export const DRAGON_EVERY_ROUNDS = 10;
+export const DRAGON_FIRST_ROUNDS = 20;
+export const DRAGON_EVERY_ROUNDS = 15;
 /** What slaying the dragon pays a king (and any piece when kings are off), and any other piece. */
 export const DRAGON_PRIZE = { king: 40, piece: 5 } as const;
 /** How far, ahead and behind, the dragon's explosion reaches. */
@@ -274,12 +277,12 @@ function zombieHits(state: GameState, seat: Seat, piece: number, pos: number, at
   });
 }
 
-/** The same for a hero or a charmed piece, at an absolute track square. */
-function zombieHitsOn(state: GameState, square: number, atStep: number): ZombieHit[] {
+/** The same for a hero or a charmed piece, at an absolute track square; `king`: a zombie dragon pays a king's prize (the rider's). */
+function zombieHitsOn(state: GameState, square: number, atStep: number, king = false): ZombieHit[] {
   return (state.zombies ?? []).flatMap((z, i) => {
     const cell = DRAGON_PATH[z.at];
     if (!('square' in cell) || cell.square !== square) return [];
-    return [{ i, at: z.at, atStep, points: z.dragon ? DRAGON_PRIZE.piece : ZOMBIE_KILL, ...(z.dragon ? { dragon: true } : {}) }];
+    return [{ i, at: z.at, atStep, points: z.dragon ? (king ? DRAGON_PRIZE.king : DRAGON_PRIZE.piece) : ZOMBIE_KILL, ...(z.dragon ? { dragon: true } : {}) }];
   });
 }
 
@@ -373,11 +376,18 @@ export type Placeable = Exclude<PowerChoice, 'ambush' | 'zombie'>;
 export interface Zombie {
   at: number;
   dragon?: boolean;
+  /** Rolls it stands still for, frozen by a frost mage. */
+  frozen?: number;
 }
 /** Knocking out a zombie, or blowing one up with your bomb. */
 export const ZOMBIE_KILL = 2;
-/** Each time a move ends on a power square, the super bomb is on offer there with this chance. */
-export const SUPER_BOMB_ODDS = 0.5;
+/**
+ * The power square's big powers, the super bomb and the zombie: on offer only from round POWER_FROM_ROUNDS, never
+ * while the dragon is on the board, and after each use not again for POWER_REST_ROUNDS rounds.
+ */
+export const RESTING_POWERS: readonly PowerChoice[] = ['superBomb', 'zombie'];
+export const POWER_FROM_ROUNDS = 15;
+export const POWER_REST_ROUNDS = 15;
 /** The most zombies on the board at once, zombie dragons too: past that a bite sends the piece home but makes none. */
 export const MAX_ZOMBIES = 4;
 /** How many rounds a safe square lasts. */
@@ -448,16 +458,33 @@ export const HERO_ROLE: Record<HeroKind, HeroRole> = {
 };
 /** How many hero kinds each player picks for the game: one of each category. */
 export const HERO_TEAM = HERO_ROLES.length;
-/** Rounds a hero rests after it leaves the board, knocked out or done, before its player can launch it again. */
-export const HERO_REST_ROUNDS = 14;
+/**
+ * Rounds a hero rests after it leaves the board, knocked out or done, before its player can launch it again: the
+ * strongest longest.
+ */
+export const HERO_REST: Record<HeroKind, number> = {
+  archer: 24,
+  thief: 20,
+  death: 16,
+  wizard: 16,
+  engineer: 16,
+  frost: 12,
+  rider: 12,
+  trickster: 12,
+  guardian: 8,
+  healer: 8,
+  jester: 8,
+};
 /** How many squares a hero goes before it's gone: once round the track. */
 export const HERO_LIFE = TRACK_LEN;
 /** Knocking out a hero, by any means; the guardian pays more. */
-export const HERO_KILL = 15;
-export const GUARDIAN_KILL = 20;
+export const HERO_KILL = 8;
+export const GUARDIAN_KILL = 12;
 export const GUARD_REACH = 2;
 export const FROST_REACH = 2;
 export const FROST_TURNS = 5;
+/** Rolls (anyone's) the dragon and zombies within FROST_REACH of where a frost mage stops stand still for. */
+export const FROST_STILL_ROLLS = 4;
 /** What the thief takes, times what a knock-out would pay. */
 export const THIEF_TIMES = 1.5;
 /** What the king thief takes from another thief, times what a thief takes. */
@@ -617,13 +644,18 @@ export interface GameState {
    * The dragon: where it is along DRAGON_PATH, how many cells of its lap it has gone, and how many sixes in a
    * row it has moved with (a second leaves a bomb, a third a super bomb).
    */
-  dragon: { at: number; moved: number; sixes: number } | null;
+  dragon: { at: number; moved: number; sixes: number; frozen?: number } | null;
   /** The turn number the next dragon comes. */
   dragonAt: number;
   /** The dragon's last explosion, numbered so it's shown once: where, what it took (or a vest saved), and who a rider saved. */
   dragonBlast: { n: number; at: number; hit: BlastVictim[]; saved?: HeroSave[] } | null;
-  /** On the power square just landed on, the super bomb isn't on offer: it comes up at random (SUPER_BOMB_ODDS). */
-  superBombOff?: boolean;
+  /** The turn number from which each of RESTING_POWERS is on offer again (POWER_FROM_ROUNDS, then after each use). */
+  powerRest?: Partial<Record<PowerChoice, number>>;
+  /**
+   * The turn number the game ends at, set when the second player brings every piece home (ENDGAME_ROUNDS later);
+   * null until then.
+   */
+  endsAt?: number | null;
   /** The zombies on the board, zombie dragons too. */
   zombies: Zombie[];
   /** Each seat's hero on the board. */
@@ -632,8 +664,8 @@ export interface GameState {
   heroTeams: HeroKind[][];
   /** reversed[seat][piece]: how many more of that seat's turns the piece moves backwards (the jester). */
   reversed: number[][];
-  /** A trickster's swap waiting for its player's next turn: `by` may swap a piece with the one that knocked theirs out. */
-  trick: { by: Seat; seat: Seat; piece: number } | null;
+  /** No longer used: the trickster swaps whenever its player likes (trickOptions). Kept for saved games. */
+  trick?: { by: Seat; seat: Seat; piece: number } | null;
   /** The healer's last save, numbered so it's shown once: the piece that came back, and where. */
   heal: { n: number; seat: Seat; piece: number; to: number } | null;
   /** Per seat, the turn number from which each of its hero kinds that has left the board can be launched again. */
@@ -794,8 +826,10 @@ export interface ZombieHit {
 
 /** The zombies moving with a roll, before the dragon. Indexes are their places in `zombies` before the roll. */
 export interface ZombieRoll {
-  /** Each zombie's walk back along DRAGON_PATH: where from and to, in `steps` cells. */
-  moves: { from: number; to: number; steps: number; dragon?: boolean }[];
+  /** Each zombie's walk back along DRAGON_PATH: where from and to, in `steps` cells; `frozen`: it stood still. */
+  moves: { from: number; to: number; steps: number; dragon?: boolean; frozen?: boolean }[];
+  /** Pieces a guardian kept safe, or a dragon rider went in the place of (the rider is in `bitten`). */
+  saved?: HeroSave[];
   /** Pieces and heroes they bit (`by`: the biter), each back to its hangar. */
   bitten: { seat: Seat; piece: number; from: number; by: number }[];
   /** The new zombies the kings bitten became, each on a random free track square: where along DRAGON_PATH. */
@@ -831,6 +865,8 @@ export interface HeroMove {
   raised: { seat: Seat; piece: number; points: number; lost: number }[];
   /** Pieces the jester turned round where it stopped. */
   jested: { seat: Seat; piece: number }[];
+  /** The frost's: the dragon (`dragon`) and the zombies (their places in `zombies`) it froze where it stopped. */
+  stilled?: { dragon?: boolean; zombies: number[] };
   /** Its life is over with this move. */
   ends: boolean;
 }
@@ -1009,13 +1045,14 @@ export function createGame(active: Seat[], rules: Rules = DEFAULT_RULES, firstTu
     bounty: null,
     dragon: null,
     dragonAt: 1 + DRAGON_FIRST_ROUNDS * order.length,
+    powerRest: Object.fromEntries(RESTING_POWERS.map((c) => [c, 1 + POWER_FROM_ROUNDS * order.length])),
+    endsAt: null,
     dragonBlast: null,
     zombies: [],
     heroes: SEATS.map(() => null),
     heroTeams: SEATS.map(() => []),
     heroRest: SEATS.map(() => ({})),
     reversed: perPiece(),
-    trick: null,
     heal: null,
     dragonStats: { points: 0, captures: 0, slain: 0 },
     charmed: [],
@@ -1207,8 +1244,8 @@ function knockOutsAt(
     const watched = here.filter((j) => charmedBy(state, other, j) === null);
     const h = state.heroes?.[other];
     if (watched.length && guarded(state, other, square, taken)) {
+      // Its guardian keeps them safe, as long as it's on the board: they stay, and so does it.
       for (const j of watched) saves.push({ seat: other, piece: j, square, by: 'guardian' });
-      hit(other, HERO, h!.square, true);
       for (const j of here.filter((j) => !watched.includes(j))) hit(other, j, state.pieces[other][j]);
     } else {
       for (const j of here) hit(other, j, state.pieces[other][j]);
@@ -1578,6 +1615,12 @@ function planHeroMove(state: GameState, seat: Seat, dice: number, back: boolean,
     }
   }
 
+  // The dragon rider hunts zombies too: it knocks out every one where it stops, a zombie dragon for a king's prize.
+  if (h.kind === 'rider') {
+    const zombies = zombieHitsOn(state, to, atStep, true);
+    if (zombies.length) plan.zombies = zombies;
+  }
+
   if (dragonOn(state, to) && (h.kind === 'rider' || h.kind === 'archer')) {
     // The dragon rider slays it for a king's prize; the archer as a plain piece.
     const rider = h.kind === 'rider';
@@ -1604,6 +1647,13 @@ function planHeroMove(state: GameState, seat: Seat, dice: number, back: boolean,
       const oh = state.heroes?.[o];
       if (oh && oh.square >= 0 && apart(oh.square, to) <= FROST_REACH && !taken.has(`${o}:${HERO}`)) move.froze.push({ seat: o, piece: HERO });
     }
+    // The dragon and zombies near it stand still for FROST_STILL_ROLLS rolls.
+    const near = (at: number) => {
+      const cell = DRAGON_PATH[at];
+      return 'square' in cell && apart(cell.square, to) <= FROST_REACH;
+    };
+    const stilled = { zombies: (state.zombies ?? []).flatMap((z, i) => (near(z.at) ? [i] : [])), ...(state.dragon && near(state.dragon.at) ? { dragon: true } : {}) };
+    if (stilled.dragon || stilled.zombies.length) move.stilled = stilled;
   }
 
   // A magic box opens for it, after its power. A bomb in it gets the hero unless it wears a vest; a vest goes on the
@@ -1736,6 +1786,16 @@ export function seatFinished(state: GameState, seat: Seat): boolean {
   return state.pieces[seat].every((p) => p === GOAL);
 }
 
+/** The game ends now: whoever is still bringing pieces home is ranked by how far they've come. */
+function endGame(s: GameState): void {
+  const remaining = s.active.filter((x) => !s.ranking.includes(x)).sort((a, b) => progressOf(s, b) - progressOf(s, a));
+  s.ranking.push(...remaining);
+  s.standings = standingsOf(s);
+  s.phase = 'over';
+  s.dice = null;
+  s.movable = [];
+}
+
 function nextTurn(s: GameState, rand: Rand): void {
   s.frozen ??= perPiece();
   s.frozen[s.turn] = s.frozen[s.turn].map((n) => Math.max(0, n - 1));
@@ -1754,6 +1814,11 @@ function nextTurn(s: GameState, rand: Rand): void {
       s.turn = cand;
       s.phase = 'roll';
       s.turnNo++;
+      // ENDGAME_ROUNDS after the second player brought every piece home, it's over.
+      if (s.endsAt && s.turnNo >= s.endsAt) {
+        endGame(s);
+        return;
+      }
       if (s.rules.powerSquares && s.turnNo >= (s.powerMovesAt ?? 0)) movePower(s, rand);
       s.safe = (s.safe ?? []).filter((x) => x.until > s.turnNo);
       if (s.ambush && s.ambush.until <= s.turnNo) s.ambush = null;
@@ -1771,7 +1836,8 @@ function newRound(s: GameState, rand: Rand): void {
     startEvent(s, rand);
     s.eventAt = s.turnNo + roundsOf(s, EVENT_EVERY_ROUNDS);
   }
-  if (s.rules.dragon && !s.dragon && s.turnNo >= (s.dragonAt ?? 0)) {
+  // Not while zombies are about: one big danger at a time.
+  if (s.rules.dragon && !s.dragon && !(s.zombies ?? []).length && s.turnNo >= (s.dragonAt ?? 0)) {
     const free = emptySquares(s);
     if (free.length) {
       const square = free[rand(free.length)];
@@ -1827,7 +1893,7 @@ function heal(s: GameState, seat: Seat, piece: number): void {
 /** A hero leaves the board; its player can launch one again, but this one only after it has rested. */
 function heroGone(s: GameState, seat: Seat): void {
   const h = s.heroes[seat];
-  if (h) (s.heroRest ??= SEATS.map(() => ({})))[seat][h.kind] = holdUntil(s, HERO_REST_ROUNDS);
+  if (h) (s.heroRest ??= SEATS.map(() => ({})))[seat][h.kind] = holdUntil(s, HERO_REST[h.kind]);
   s.heroes[seat] = null;
 }
 
@@ -1871,7 +1937,8 @@ function dragonTakes(s: GameState, victims: { seat: Seat; piece: number; from: n
       saved.push({ seat, piece: v.piece, square: trackIndex(seat, v.from), by: h.kind === 'rider' ? 'rider' : 'guardian' });
       out.splice(out.indexOf(v), 1);
     }
-    if (!out.some((v) => v.seat === seat && v.piece >= HERO)) out.push({ seat, piece: HERO, from: h.square });
+    // The rider goes in their place; the guardian just keeps them safe and stays.
+    if (h.kind === 'rider' && !out.some((v) => v.seat === seat && v.piece >= HERO)) out.push({ seat, piece: HERO, from: h.square });
   }
   return { taken: out, saved };
 }
@@ -1982,6 +2049,11 @@ function countStuck(s: GameState, seat: Seat): boolean {
  */
 function moveDragon(s: GameState, dice: number, event: RollEvent): void {
   const d = s.dragon!;
+  // Frozen by a frost mage, it stands still this roll.
+  if (d.frozen) {
+    d.frozen--;
+    return;
+  }
   const from = d.at;
   const steps = Math.min(dice, DRAGON_PATH.length - d.moved);
   const to = (from + steps) % DRAGON_PATH.length;
@@ -2048,11 +2120,17 @@ function moveZombies(s: GameState, dice: number, event: RollEvent, rand: Rand): 
   const gone = new Set<number>();
   for (const z of zs) {
     const from = z.at;
+    // Frozen by a frost mage, it stands still this roll and does nothing.
+    if (z.frozen) {
+      z.frozen--;
+      roll.moves.push({ from, to: from, steps: 0, frozen: true, ...(z.dragon ? { dragon: true } : {}) });
+      continue;
+    }
     z.at = zombieWalk(z.at, dice, z.dragon).at(-1)!;
     roll.moves.push({ from, to: z.at, steps: dice, ...(z.dragon ? { dragon: true } : {}) });
   }
   zs.forEach((z, i) => {
-    if (i >= roll.moves.length) return;
+    if (i >= roll.moves.length || roll.moves[i].frozen) return;
     const cell = DRAGON_PATH[z.at];
     const bomb = !z.dragon && 'square' in cell ? s.bombs.find((b) => b.square === cell.square) : undefined;
     if (bomb) {
@@ -2079,8 +2157,10 @@ function moveZombies(s: GameState, dice: number, event: RollEvent, rand: Rand): 
       roll.blown.push(blown);
       return;
     }
-    for (const v of piecesOn(s, cell)) {
-      if (spared(s, v)) continue;
+    // As with the dragon: a guardian keeps its pieces nearby safe, a dragon rider goes in its pieces' place.
+    const { taken, saved } = dragonTakes(s, piecesOn(s, cell), false);
+    if (saved.length) (roll.saved ??= []).push(...saved);
+    for (const v of taken) {
       roll.bitten.push({ ...v, by: i });
       knockOut(s, v.seat, v.piece);
       // Only a king bitten turns.
@@ -2112,8 +2192,6 @@ export function applyRoll(state: GameState, dice: number, rand: Rand = defaultRa
   s.seq++;
   s.dice = dice;
   const event: RollEvent = { type: 'roll', seat, dice, outcome: 'move', movable: [], penalized: [] };
-  // Rolling instead of swapping lets a trickster's chance go.
-  if (s.trick?.by === seat) s.trick = null;
   // The zombies go first, then the dragon, then the player.
   if (s.zombies?.length) moveZombies(s, dice, event, rand);
   if (s.dragon) moveDragon(s, dice, event);
@@ -2207,11 +2285,6 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
     s.kills[seat][piece] = plan.to === HANGAR ? 0 : s.kills[seat][piece] + plan.captures.length;
   }
   for (const c of plan.captures) knockOut(s, c.seat, c.piece);
-  // A piece that knocks out one of a trickster's player's pieces can be swapped with one of theirs, on their next turn.
-  if (!hero) {
-    const fooled = plan.captures.find((c) => c.piece < HERO && c.seat !== ps && s.heroes?.[c.seat]?.kind === 'trickster' && !s.heroes[c.seat]!.used);
-    if (fooled) s.trick = { by: fooled.seat, seat: ps, piece: pp };
-  }
   if (plan.bridge) s.bridges = s.bridges.filter((b) => b.square !== plan.bridge!.square);
   if (plan.zombies?.length) {
     const hit = new Set(plan.zombies.map((z) => z.i));
@@ -2348,18 +2421,14 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
       s.stats[seat].points += POINTS.firstHome;
     }
     s.ranking.push(seat);
-    const remaining = s.active
-      .filter((x) => !s.ranking.includes(x))
-      .sort((a, b) => progressOf(s, b) - progressOf(s, a));
+    const remaining = s.active.filter((x) => !s.ranking.includes(x));
     if (s.rules.playUntil === 'winner' || remaining.length <= 1) {
-      s.ranking.push(...remaining);
-      s.standings = standingsOf(s);
-      s.phase = 'over';
-      s.dice = null;
-      s.movable = [];
+      endGame(s);
       event.gameOver = true;
       return { state: s, event };
     }
+    // The second one home: the game goes on ENDGAME_ROUNDS more rounds, then ends.
+    if (s.ranking.length === 2 && !s.endsAt) s.endsAt = holdUntil(s, ENDGAME_ROUNDS);
     nextTurn(s, rand);
     return { state: s, event };
   }
@@ -2372,8 +2441,6 @@ export function applyMove(state: GameState, piece: number, rand: Rand = defaultR
     s.streakMoved = [];
   }
   const vest = plan.box?.outcome === 'vest' && !plan.box.worn;
-  // Landing on a power square: whether the super bomb is on offer this time is up to chance.
-  if (plan.power) s.superBombOff = rand(100) >= SUPER_BOMB_ODDS * 100;
   if (s.heroEnding !== null || vest || plan.power) {
     // The turn waits while the mover puts down the engineer's super bomb, or picks who wears the vest, then a
     // power, and carries on as it would have.
@@ -2411,6 +2478,11 @@ function heroDoes(s: GameState, plan: MovePlan, hero: Hero | null): void {
   for (const f of move.froze) {
     if (f.piece < HERO) s.frozen[f.seat][f.piece] = Math.max(s.frozen[f.seat][f.piece], FROST_TURNS);
     else if (s.heroes[f.seat]) s.heroes[f.seat]!.frozen = Math.max(s.heroes[f.seat]!.frozen, FROST_TURNS);
+  }
+  if (move.stilled?.dragon && s.dragon) s.dragon.frozen = Math.max(s.dragon.frozen ?? 0, FROST_STILL_ROLLS);
+  for (const i of move.stilled?.zombies ?? []) {
+    const z = s.zombies[i];
+    if (z) z.frozen = Math.max(z.frozen ?? 0, FROST_STILL_ROLLS);
   }
   if (move.charmed.length) {
     const until = holdUntil(s, CHARM_ROUNDS);
@@ -2515,41 +2587,55 @@ export function vestOptions(state: GameState): number[] {
 }
 
 /**
- * Which of the player's pieces their trickster can swap with the piece that knocked out one of theirs: on their
- * turn, before they roll, with the trickster on the board and its swap unspent, both pieces on the track (neither
- * charmed), and neither landing past its own turn home.
+ * The swaps the player's trickster can make now: on their turn, before they roll, with the trickster on the board and
+ * its swap unspent (once a life), one of their pieces on the track with another colour's, neither charmed, each going
+ * to the other's square, but neither past its own turn home.
  */
-export function trickOptions(state: GameState): number[] {
-  const t = state.trick;
-  if (!t || state.phase !== 'roll' || t.by !== state.turn) return [];
-  const h = state.heroes?.[t.by];
-  if (h?.kind !== 'trickster' || h.used) return [];
-  const theirs = state.pieces[t.seat]?.[t.piece] ?? HANGAR;
-  if (theirs < TRACK_FIRST || theirs > TRACK_LAST || charmedBy(state, t.seat, t.piece) !== null) return [];
-  const at = trackIndex(t.seat, theirs);
+export function trickSwaps(state: GameState): { piece: number; other: { seat: Seat; piece: number } }[] {
+  const me = state.turn;
+  const h = state.heroes?.[me];
+  if (state.phase !== 'roll' || h?.kind !== 'trickster' || h.used) return [];
   const onTrack = (pos: number) => pos >= TRACK_FIRST && pos <= TRACK_LAST;
-  return state.pieces[t.by].flatMap((p, j) => {
-    if (!onTrack(p) || charmedBy(state, t.by, j) !== null) return [];
-    const mine = trackIndex(t.by, p);
-    return mine !== at && onTrack(seatPos(t.by, at)) && onTrack(seatPos(t.seat, mine)) ? [j] : [];
+  const out: { piece: number; other: { seat: Seat; piece: number } }[] = [];
+  state.pieces[me].forEach((p, j) => {
+    if (!onTrack(p) || charmedBy(state, me, j) !== null) return;
+    const mine = trackIndex(me, p);
+    for (const o of state.active) {
+      if (o === me) continue;
+      state.pieces[o].forEach((q, k) => {
+        if (!onTrack(q) || charmedBy(state, o, k) !== null) return;
+        const theirs = trackIndex(o, q);
+        if (theirs !== mine && onTrack(seatPos(me, theirs)) && onTrack(seatPos(o, mine))) out.push({ piece: j, other: { seat: o, piece: k } });
+      });
+    }
   });
+  return out;
 }
 
-/** The trickster's swap: the player's piece and the one that knocked out theirs change places. Then they roll. */
-export function applyTrick(state: GameState, piece: number): { state: GameState; event: TrickEvent } {
-  if (!trickOptions(state).includes(piece)) throw new RuleError('That piece cannot swap');
+/** The player's pieces their trickster can swap now. */
+export function trickOptions(state: GameState): number[] {
+  return [...new Set(trickSwaps(state).map((t) => t.piece))];
+}
+
+/** The other colours' pieces one of the player's pieces can swap with now. */
+export function trickTargets(state: GameState, piece: number): { seat: Seat; piece: number }[] {
+  return trickSwaps(state).flatMap((t) => (t.piece === piece ? [t.other] : []));
+}
+
+/** The trickster's swap: one of the player's pieces and another colour's change places. Then they roll. */
+export function applyTrick(state: GameState, piece: number, other: { seat: Seat; piece: number }): { state: GameState; event: TrickEvent } {
+  if (!trickSwaps(state).some((t) => t.piece === piece && t.other.seat === other?.seat && t.other.piece === other?.piece)) throw new RuleError('Those pieces cannot swap');
   const s = structuredClone(state);
-  const t = s.trick!;
+  const me = s.turn;
   s.seq++;
-  const mine = s.pieces[t.by][piece];
-  const theirs = s.pieces[t.seat][t.piece];
-  const to = seatPos(t.by, trackIndex(t.seat, theirs));
-  const back = seatPos(t.seat, trackIndex(t.by, mine));
-  s.pieces[t.by][piece] = to;
-  s.pieces[t.seat][t.piece] = back;
-  s.heroes[t.by]!.used = true;
-  s.trick = null;
-  return { state: s, event: { type: 'trick', seat: t.by, piece, from: mine, to, other: { seat: t.seat, piece: t.piece, from: theirs, to: back } } };
+  const mine = s.pieces[me][piece];
+  const theirs = s.pieces[other.seat][other.piece];
+  const to = seatPos(me, trackIndex(other.seat, theirs));
+  const back = seatPos(other.seat, trackIndex(me, mine));
+  s.pieces[me][piece] = to;
+  s.pieces[other.seat][other.piece] = back;
+  s.heroes[me]!.used = true;
+  return { state: s, event: { type: 'trick', seat: me, piece, from: mine, to, other: { seat: other.seat, piece: other.piece, from: theirs, to: back } } };
 }
 
 /** Puts the vest from a magic box on one of the mover's pieces, where it stays until it stops a bomb. */
@@ -2570,17 +2656,27 @@ export function applyVest(state: GameState, piece: number, rand: Rand = defaultR
   return { state: s, event };
 }
 
+/** Rounds of the players taking turns until turn number `until`; 0 once it's come. */
+export function roundsUntil(state: GameState, until: number): number {
+  if (until <= state.turnNo) return 0;
+  return Math.ceil((until - state.turnNo) / Math.max(1, state.active.filter((x) => takesTurns(state, x)).length));
+}
+
+/** Rounds before one of RESTING_POWERS is on offer again (the dragon aside); 0 when it is. */
+export function powerRestLeft(state: GameState, choice: PowerChoice): number {
+  return roundsUntil(state, state.powerRest?.[choice] ?? 0);
+}
+
 /**
- * The powers the player on a power square may pick: all but the once-a-game ones already used, the super bomb only
- * when chance put it on offer there, and a zombie only while there's room for one.
+ * The powers the player on a power square may pick: all but the once-a-game ones already used, and the super bomb
+ * and the zombie only when they're not resting and the dragon is away (a zombie only while there's room for one).
  */
 export function availablePowers(state: GameState): PowerChoice[] {
-  return POWER_CHOICES.filter(
-    (c) =>
-      !(ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)) &&
-      (c !== 'superBomb' || !state.superBombOff) &&
-      (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES),
-  );
+  return POWER_CHOICES.filter((c) => {
+    if (ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)) return false;
+    if (!RESTING_POWERS.includes(c)) return true;
+    return !state.dragon && powerRestLeft(state, c) === 0 && (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES);
+  });
 }
 
 /** Who an ambush may be built over: the other players still playing. */
@@ -2596,13 +2692,16 @@ export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = d
   if (state.phase !== 'power') throw new RuleError('Not time to pick a power');
   if (!POWER_CHOICES.includes(choice)) throw new RuleError('Unknown power');
   if (!availablePowers(state).includes(choice)) {
-    if (choice === 'superBomb' && state.superBombOff) throw new RuleError('The super bomb is not on offer this time');
-    if (choice === 'zombie') throw new RuleError('There is no room for another zombie');
-    throw new RuleError('That power has already been used this game');
+    if (!RESTING_POWERS.includes(choice)) throw new RuleError('That power has already been used this game');
+    if (state.dragon) throw new RuleError('Not while the dragon is on the board');
+    const left = powerRestLeft(state, choice);
+    if (left) throw new RuleError(`That power is back in ${left} rounds`);
+    throw new RuleError('There is no room for another zombie');
   }
   const s = structuredClone(state);
   s.seq++;
   if (ONCE_POWERS.includes(choice)) (s.usedPowers ??= []).push(choice);
+  if (RESTING_POWERS.includes(choice)) (s.powerRest ??= {})[choice] = holdUntil(s, POWER_REST_ROUNDS);
   const event: PowerEvent = { type: 'power', seat: s.turn, choice };
   if (choice === 'zombie') {
     // It comes in on a random free square, like the dragon.

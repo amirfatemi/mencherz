@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { COLOR_HEX, PIECES_PER_SEAT, type Seat } from '../../../shared/board.ts';
 import { BOT_ICONS, BOT_NAMES, BOT_STYLES, DRAGON_NAME, type SeatView } from '../../../shared/protocol.ts';
-import { DRAGON_PATH, DRAGON_PRIZE, ZOMBIE_KILL, type GameEvent, type GameState } from '../../../shared/rules.ts';
+import { DRAGON_PATH, DRAGON_PRIZE, ZOMBIE_KILL, roundsUntil, type GameEvent, type GameState } from '../../../shared/rules.ts';
 import { EARLY_UNTIL, KING, LATE_FROM, POINTS, REVENGE, killStreakBonus } from '../../../shared/scoring.ts';
 import { describe, seatName } from '../events.ts';
 
@@ -100,8 +100,13 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
         </span>
       </div>
       {/* The surprise event has its own card (EventCard). */}
-      {(game.dragon || zombies > 0 || (game.rules.bounty && game.bounty)) && game.phase !== 'over' && (
+      {(game.dragon || zombies > 0 || game.endsAt || (game.rules.bounty && game.bounty)) && game.phase !== 'over' && (
         <div className="scoreboard-chips">
+          {!!game.endsAt && (
+            <span className="pill ends-pill" title="The second player has brought every piece home: the game ends after these rounds, and points decide">
+              🏁 Ends in {roundsUntil(game, game.endsAt)} {roundsUntil(game, game.endsAt) === 1 ? 'round' : 'rounds'}
+            </span>
+          )}
           {game.dragon && (
             <span className="pill" title="Squares until it has been round the board and explodes">
               🐉 Dragon · {DRAGON_PATH.length - game.dragon.moved} squares left

@@ -119,7 +119,7 @@ export function SettingsForm({ value, onChange }: Props) {
           <label className="field">
             <span>The game ends</span>
             <select value={rules.playUntil} onChange={(e) => setRules({ playUntil: e.target.value as Rules['playUntil'] })}>
-              <option value="all">When only one player is left (third place decided)</option>
+              <option value="all">20 rounds after the second player has all pieces home</option>
               <option value="winner">When the first player has all pieces home</option>
             </select>
           </label>
@@ -127,7 +127,7 @@ export function SettingsForm({ value, onChange }: Props) {
         <Toggle label="A 6 gives another roll" checked={rules.bonusRollOnSix} onChange={(v) => setRules({ bonusRollOnSix: v })} />
         <Toggle
           label="Power square ⚡"
-          hint="A square that moves every 5 rounds. End a move on it to pick a heaven bridge (+10), a hell bridge (−20), a magic box to hide, a safe square, an ambush, a super bomb (now and then, by chance) or a zombie (it goes backwards with every roll and sends whoever it bites home; a king it bites rises as another zombie). The bridges and the ambush work once a game."
+          hint="A square that moves every 5 rounds. End a move on it to pick a heaven bridge (+10), a hell bridge (−20), a magic box to hide, a safe square, an ambush, a super bomb or a zombie (it goes backwards with every roll and sends whoever it bites home; a king it bites rises as another zombie). The bridges and the ambush work once a game; the super bomb and the zombie come from round 15, never while the dragon is out, and 15 rounds apart."
           checked={rules.powerSquares}
           onChange={(v) => setRules({ powerSquares: v })}
         />
@@ -151,7 +151,7 @@ export function SettingsForm({ value, onChange }: Props) {
         />
         <Toggle
           label="Dragon 🐉"
-          hint="After 10 rounds a dragon goes once round the board, moving with every roll, up home columns too. It eats what it stops on; two sixes in a row leave a bomb, three a super bomb, home columns too. What it takes scores for it, as for a player. A king that lands on it gets 40; other pieces get 5. If nobody does, it counts to three and explodes, taking the pieces next to it. Slain (by a king too) or exploded, another comes 10 rounds later."
+          hint="After 20 rounds a dragon goes once round the board, moving with every roll, up home columns too. It eats what it stops on; two sixes in a row leave a bomb, three a super bomb, home columns too. What it takes scores for it, as for a player. A king that lands on it gets 40; other pieces get 5. If nobody does, it counts to three and explodes, taking the pieces next to it. Slain (by a king too) or exploded, another comes 15 rounds later, but not while zombies are about."
           checked={rules.dragon}
           onChange={(v) => setRules({ dragon: v })}
         />

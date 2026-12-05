@@ -18,11 +18,6 @@ export const CAPTURE_MS = 700;
 export const BOMB_MS = 700;
 /** How long an opened magic box shows what was inside; the piece waits on the box meanwhile. */
 export const BOX_REVEAL_MS = 3000;
-/**
- * A roll that can't be played stays on the dice this long before the next player goes, in games with a
- * computer player, which would otherwise roll before anyone saw it. Among people the next one just rolls.
- */
-export const PASS_HOLD_MS = 2000;
 /** A trickster's swap: the two pieces fly to each other's square. */
 export const TRICK_MS = 1100;
 /** Picking a power on a power square. */
@@ -32,11 +27,11 @@ export const HERO_MS = 1100;
 /** The 1, 2, 3 counted on the board before the dragon or the engineer goes off. */
 export const COUNTDOWN_MS = 1800;
 
-/** How long an event plays. `holdPasses`: whether an unplayable roll is held for PASS_HOLD_MS (games with a bot). */
-export function eventDuration(event: GameEvent | null | undefined, holdPasses = true): number {
+/** How long an event plays. A roll that can't be played isn't held: the next player goes at once. */
+export function eventDuration(event: GameEvent | null | undefined): number {
   if (!event) return 0;
   if (event.type === 'roll') {
-    return (event.slow ? SLOW_ROLL_MS : ROLL_MS) + zombieMs(event) + dragonMs(event) + (event.penalized.length ? CAPTURE_MS : 0) + (event.outcome === 'pass' && holdPasses ? PASS_HOLD_MS : 0);
+    return (event.slow ? SLOW_ROLL_MS : ROLL_MS) + zombieMs(event) + dragonMs(event) + (event.penalized.length ? CAPTURE_MS : 0);
   }
   // The engineer's last super bomb drops, then it counts down and goes off.
   if (event.type === 'bomb' && event.ends) return BOMB_MS + COUNTDOWN_MS + CAPTURE_MS;

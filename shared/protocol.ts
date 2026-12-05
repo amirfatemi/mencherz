@@ -157,6 +157,14 @@ export function botName(s: SeatView | undefined, seat: Seat): string {
 /** The dragon's name on the scoreboard and the leaderboard, where it plays as one more player. */
 export const DRAGON_NAME = 'Dragon';
 
+/** How often people picked a hero, in how many finished games, and how many of those they won (the admin's view). */
+export interface HeroStat {
+  kind: string;
+  picks: number;
+  games: number;
+  wins: number;
+}
+
 export interface LeaderRow {
   /** A person's username, or a computer player's or the dragon's name (see `npc`). */
   username: string;
@@ -259,7 +267,8 @@ export interface ClientToServer {
   /** Seats a registered player at the caller's device, proven by the one-time code from their settings. */
   'room:addLocal': (req: { code: string; seat: Seat; username: string; pairCode: string }, ack: Ack<null>) => void;
   /** The trickster's swap, before rolling: this piece changes places with the one that knocked out one of the player's. */
-  'game:trick': (req: { code: string; piece: number }, ack: Ack<null>) => void;
+  /** The trickster's swap: one of the player's pieces (`piece`) with `seat`'s piece `other`. */
+  'game:trick': (req: { code: string; piece: number; seat: number; other: number }, ack: Ack<null>) => void;
   /** `slow`: the dice was held down, so it's thrown in slow motion (in cinematic games). */
   'game:roll': (req: { code: string; slow?: boolean }, ack: Ack<null>) => void;
   'game:move': (req: { code: string; piece: number }, ack: Ack<null>) => void;

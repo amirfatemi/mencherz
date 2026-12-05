@@ -31,7 +31,7 @@ import {
   freeSquares,
   planMove,
   safeSquareOptions,
-  trickOptions,
+  trickSwaps,
   ambushStart,
   vestOptions,
   type BridgeKind,
@@ -128,6 +128,8 @@ function heroScore(plan: MovePlan): number {
   if (plan.to === HANGAR) s -= 12;
   // A magic box: always good for the thief, the engineer and the guardian; for the others a gamble that evens out.
   if (plan.box) s += HERO_BOX[plan.hero!.kind] ? 6 : -1;
+  // The dragon or zombies frozen in place for a while.
+  s += (plan.hero!.stilled?.dragon ? 6 : 0) + (plan.hero!.stilled?.zombies.length ?? 0) * 4;
   return s;
 }
 
@@ -431,23 +433,20 @@ export function chooseSafe(state: GameState, rand: () => number = Math.random): 
 }
 
 /**
- * Whether to use the trickster's swap, and with which piece: the one whose swap gains most (its own progress, plus
- * what the other piece loses), if that's worth it; null to just roll.
+ * Whether to use the trickster's swap, and which: the one that gains most (its own piece's progress, plus what the
+ * other piece loses), if that's worth it; null to just roll.
  */
-export function chooseTrick(state: GameState): number | null {
-  const options = trickOptions(state);
-  const t = state.trick;
-  if (!t || !options.length) return null;
-  const theirs = state.pieces[t.seat][t.piece];
-  const at = trackIndex(t.seat, theirs);
-  let best: number | null = null;
-  let gain = 6;
-  for (const j of options) {
-    const mine = state.pieces[t.by][j];
-    const g = seatPos(t.by, at) - mine + (theirs - seatPos(t.seat, trackIndex(t.by, mine)));
+export function chooseTrick(state: GameState): { piece: number; other: { seat: Seat; piece: number } } | null {
+  const me = state.turn;
+  let best: { piece: number; other: { seat: Seat; piece: number } } | null = null;
+  let gain = 10;
+  for (const t of trickSwaps(state)) {
+    const mine = state.pieces[me][t.piece];
+    const theirs = state.pieces[t.other.seat][t.other.piece];
+    const g = seatPos(me, trackIndex(t.other.seat, theirs)) - mine + (theirs - seatPos(t.other.seat, trackIndex(me, mine)));
     if (g > gain) {
       gain = g;
-      best = j;
+      best = t;
     }
   }
   return best;
@@ -466,7 +465,7 @@ export type BotAction =
   | { type: 'bomb' | 'box' | 'place'; square: number }
   | { type: 'power'; choice: PowerChoice; over?: Seat }
   | { type: 'hero'; kinds: HeroKind[] }
-  | { type: 'trick'; piece: number };
+  | { type: 'trick'; piece: number; other: { seat: Seat; piece: number } };
 
 /**
  * What a bot does next, whatever the phase, the way its character plays; also plays the turn of a player whose
@@ -477,7 +476,7 @@ export function botAction(state: GameState, level: BotLevel, rand: () => number 
     case 'roll': {
       // A trickster's swap comes before the roll, when it's worth it.
       const trick = chooseTrick(state);
-      return trick === null ? { type: 'roll' } : { type: 'trick', piece: trick };
+      return trick === null ? { type: 'roll' } : { type: 'trick', ...trick };
     }
     case 'move':
       return { type: 'move', piece: chooseMove(state, level, rand, persona) };

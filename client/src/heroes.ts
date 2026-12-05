@@ -1,4 +1,4 @@
-import { CHARM_ROUNDS, DRAGON_PRIZE, FROST_REACH, FROST_TURNS, GUARD_REACH, GUARDIAN_KILL, JESTER_REACH, JESTER_TURNS, KING_THIEF_TIMES, THIEF_TIMES, type HeroKind, type HeroRole } from '../../shared/rules.ts';
+import { CHARM_ROUNDS, DRAGON_PRIZE, FROST_REACH, FROST_STILL_ROLLS, FROST_TURNS, GUARD_REACH, GUARDIAN_KILL, JESTER_REACH, JESTER_TURNS, KING_THIEF_TIMES, THIEF_TIMES, type HeroKind, type HeroRole } from '../../shared/rules.ts';
 import { POINTS } from '../../shared/scoring.ts';
 import archerArt from './assets/heroes/archer.webp';
 import deathArt from './assets/heroes/death.webp';
@@ -113,7 +113,7 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#90caf9',
     ring: '#1e78e6',
     dark: '#0d2f7a',
-    power: `مراقب مهره‌های تو روی خانهٔ خودش و ${fa(GUARD_REACH)} خانه جلو و عقبش است: اولین باری که حریف یا اژدها بخواهد یکی‌شان را بزند، نگهبان جای آن‌ها فدا می‌شود و از بازی می‌رود. جلوی بمب را نمی‌گیرد. هر کس بزندش ${fa(GUARDIAN_KILL)} امتیاز می‌گیرد. روی جعبهٔ جادو همیشه یک جلیقه پیدا می‌کند و تو آن را به هر مهره‌ات که بخواهی می‌پوشانی.`,
+    power: `تا وقتی روی صفحه است، مهره‌های تو روی خانهٔ خودش و ${fa(GUARD_REACH)} خانه جلو و عقبش را نه حریف می‌تواند بزند، نه اژدها بخورد و نه زامبی گاز بگیرد؛ هر چند بار که باشد، و خودش هم می‌ماند. جلوی بمب را نمی‌گیرد. هر کس خود نگهبان را بزند ${fa(GUARDIAN_KILL)} امتیاز می‌گیرد. روی جعبهٔ جادو همیشه یک جلیقه پیدا می‌کند و تو آن را به هر مهره‌ات که بخواهی می‌پوشانی.`,
   },
   frost: {
     fa: 'یخ‌زن',
@@ -124,7 +124,7 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#b2ebf2',
     ring: '#1e88e5',
     dark: '#0d3a80',
-    power: `هر جا بایستد، مهره‌ها و هیروهای حریف تا ${fa(FROST_REACH)} خانه جلو و عقبش ${fa(FROST_TURNS)} نوبت یخ می‌زنند.`,
+    power: `هر جا بایستد، مهره‌ها و هیروهای حریف تا ${fa(FROST_REACH)} خانه جلو و عقبش ${fa(FROST_TURNS)} نوبت یخ می‌زنند. اژدها و زامبی‌هایی هم که آن نزدیکی باشند ${fa(FROST_STILL_ROLLS)} تاس سر جایشان یخ می‌زنند و کسی را نمی‌خورند.`,
   },
   thief: {
     fa: 'دزد',
@@ -146,7 +146,7 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#ffab91',
     ring: '#e53935',
     dark: '#8e0e0e',
-    power: `اولین باری که اژدها بخواهد یکی از مهره‌های تو را بخورد یا با انفجارش ببرد، اژدهاسوار جای آن فدا می‌شود (روی خانهٔ صف کاری نمی‌کند). اگر روی اژدها فرود بیاید شکارش می‌کند و ${fa(DRAGON_PRIZE.king)} امتیاز می‌گیرد، مثل پادشاه.`,
+    power: `شکارچی اژدها و زامبی: اولین باری که اژدها بخواهد یکی از مهره‌های تو را بخورد یا با انفجارش ببرد، یا زامبی گازش بگیرد، اژدهاسوار جای آن فدا می‌شود (روی خانهٔ صف کاری نمی‌کند). روی هر زامبی بایستد آن را می‌زند، و اگر روی اژدها فرود بیاید شکارش می‌کند و ${fa(DRAGON_PRIZE.king)} امتیاز می‌گیرد، مثل پادشاه.`,
   },
   wizard: {
     fa: 'جادوگر',
@@ -201,6 +201,6 @@ export const HERO_LOOK: Record<HeroKind, HeroLook> = {
     light: '#d1c4e9',
     ring: '#673ab7',
     dark: '#311b92',
-    power: 'تا وقتی روی صفحه است، اولین باری که مهرهٔ حریفی یکی از مهره‌های تو را بزند، اول نوبت بعدت می‌توانی جای یکی از مهره‌هایت را با همان مهره عوض کنی: مهرهٔ او می‌رود جای مهرهٔ تو و مهرهٔ تو می‌آید جای او. هر بار که بیاید یک بار.',
+    power: 'تا وقتی روی صفحه است، هر وقت خواستی (اول نوبتت، قبل از تاس) می‌توانی جای یکی از مهره‌هایت روی مسیر را با هر مهرهٔ حریفی روی مسیر عوض کنی: مهرهٔ او می‌رود جای مهرهٔ تو و مهرهٔ تو می‌آید جای او. اول مهرهٔ خودت را بزن، بعد مهرهٔ او را. هر بار که بیاید یک بار.',
   },
 };
