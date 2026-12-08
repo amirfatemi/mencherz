@@ -3740,3 +3740,20 @@ svg.board {
 .link-glyph.weak {
   animation: link-blink 1.2s ease-in-out infinite;
 }
+
+/* A seat's number in the new-game dialog: seats have no colour until the game starts. */
+.seat-number {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #cfd8dc;
+  color: #37474f;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+.seat-card .avatar:not([style]) {
+  background: #78909c;
+}

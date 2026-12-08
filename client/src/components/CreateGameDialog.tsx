@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { BotLevel } from '../../../shared/ai.ts';
-import { COLOR_HEX, COLOR_NAMES, SEATS } from '../../../shared/board.ts';
+import { SEATS } from '../../../shared/board.ts';
 import type { PublicUser, RoomSettings, SeatSetup } from '../../../shared/protocol.ts';
 import { DEFAULT_RULES } from '../../../shared/rules.ts';
 import { navigate } from '../router.ts';
@@ -71,12 +71,15 @@ export function CreateGameDialog({ mode, user, onClose }: { mode: CreateMode; us
           from their Settings, so their points and wins count for them. Empty seats can be computers.
         </p>
       )}
+      <p className="muted small dialog-intro">🎲 Seats have no colour: everyone's colour is dealt at random when the game starts.</p>
       <div className="seat-setup">
         {SEATS.map((s) => (
           <div className="seat-setup-row" key={s}>
-            <span className="swatch" style={{ background: COLOR_HEX[s] }} />
-            <span className="seat-setup-color">{COLOR_NAMES[s]}</span>
-            <select value={seats[s]} onChange={(e) => setSeat(s, e.target.value as Choice)} aria-label={`${COLOR_NAMES[s]} seat`}>
+            <span className="seat-number" aria-hidden>
+              {s + 1}
+            </span>
+            <span className="seat-setup-color">Seat {s + 1}</span>
+            <select value={seats[s]} onChange={(e) => setSeat(s, e.target.value as Choice)} aria-label={`Seat ${s + 1}`}>
               <option value="host">You</option>
               <option value="open">{mode === 'local' ? 'Player on this device — add next' : 'Open seat — a friend joins'}</option>
               <option value="bot:easy">Computer · easy</option>

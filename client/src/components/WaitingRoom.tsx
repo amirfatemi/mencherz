@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type FormEvent } from 'react';
 import type { BotLevel } from '../../../shared/ai.ts';
-import { COLOR_HEX, COLOR_NAMES, type Seat } from '../../../shared/board.ts';
+import type { Seat } from '../../../shared/board.ts';
 import { BOT_ICONS, BOT_NAMES, BOT_STYLES, botName, peopleIn, type PublicUser, type RoomSettings, type RoomView, type SeatView } from '../../../shared/protocol.ts';
 import { RANKED_MIN_PEOPLE } from '../../../shared/scoring.ts';
 import { navigate } from '../router.ts';
@@ -9,8 +9,10 @@ import { LinkDot } from './LinkDot.tsx';
 import { Modal } from './Modal.tsx';
 import { SettingsForm } from './SettingsForm.tsx';
 
-// Seats laid out like the hangars on the board: yellow top-left, blue top-right, red bottom-left, green bottom-right.
-const GRID_ORDER: Seat[] = [0, 1, 3, 2];
+// Seats in order: they have no colour until the game starts, when colours are dealt at random.
+const GRID_ORDER: Seat[] = [0, 1, 2, 3];
+/** Seats show no colour before the game: a plain slate instead. */
+const SEAT_NEUTRAL = '#78909c';
 
 /** Seats a registered player at this device. They prove it's them with the code from their settings. */
 function AddLocalDialog({ view, seat, onClose }: { view: RoomView; seat: Seat; onClose: () => void }) {
@@ -30,7 +32,7 @@ function AddLocalDialog({ view, seat, onClose }: { view: RoomView; seat: Seat; o
   };
 
   return (
-    <Modal title={`Add a player on this device · ${COLOR_NAMES[seat]}`} onClose={onClose}>
+    <Modal title={`Add a player on this device · Seat ${seat + 1}`} onClose={onClose}>
       <form className="add-local" onSubmit={submit}>
         <p className="muted">
           On their own phone they open <b>Settings → Play on someone else's device</b> and tap <b>Get a code</b>. Enter their username and the
@@ -85,7 +87,7 @@ function SeatCard({ view, seat, s, user, isHost, mySeat, onError, onAddLocal }: 
     body = (
       <>
         <div className="seat-who">
-          <span className="avatar" style={{ background: COLOR_HEX[seat] }}>
+          <span className="avatar">
             {s.name?.[0]?.toUpperCase()}
           </span>
           <span className="seat-name">{s.name}</span>
@@ -101,7 +103,7 @@ function SeatCard({ view, seat, s, user, isHost, mySeat, onError, onAddLocal }: 
   } else if (s.kind === 'bot') {
     body = (
       <div className="seat-who">
-        <span className="avatar bot" style={{ background: COLOR_HEX[seat] }} title={s.persona ? `${BOT_NAMES[s.persona]}, ${BOT_STYLES[s.persona]}` : 'Computer player'}>
+        <span className="avatar bot" title={s.persona ? `${BOT_NAMES[s.persona]}, ${BOT_STYLES[s.persona]}` : 'Computer player'}>
           {s.persona ? BOT_ICONS[s.persona] : '🤖'}
         </span>
         <span className="seat-name" title={s.persona ? `${BOT_NAMES[s.persona]}, ${BOT_STYLES[s.persona]}` : 'Computer player'}>
@@ -123,8 +125,9 @@ function SeatCard({ view, seat, s, user, isHost, mySeat, onError, onAddLocal }: 
   }
 
   return (
-    <div className={`seat-card ${s.kind}`} style={{ '--seat': COLOR_HEX[seat] } as CSSProperties}>
-      <div className="seat-color">{COLOR_NAMES[seat]}</div>
+    // No colours yet: they're dealt at random when the game starts.
+    <div className={`seat-card ${s.kind}`} style={{ '--seat': SEAT_NEUTRAL } as CSSProperties}>
+      <div className="seat-color">Seat {seat + 1}</div>
       {body}
       <div className="seat-actions">
         {s.kind === 'open' && mySeat !== seat && (
