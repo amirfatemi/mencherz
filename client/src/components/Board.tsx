@@ -65,6 +65,7 @@ import {
   type Placeable,
 } from '../../../shared/rules.ts';
 import { shade } from '../color.ts';
+import { LINK_COLOR, seatLink, useSocketLive } from './LinkDot.tsx';
 import { BOARD_PX, CELL, dragonPoint, heading, movePoint, restHeading, toPx } from '../geometry.ts';
 import type { ActiveReaction, AnimFrame, Countdown, Popup } from '../useRoomStream.ts';
 import { PLANE_PATH, Piece, PieceDefs, type PieceStyle } from './Piece.tsx';
@@ -579,6 +580,8 @@ function WantedLabel({ x, y, value }: { x: number; y: number; value: number }) {
 interface BoardProps {
   game: GameState;
   seats: SeatView[];
+  /** The viewer: their seats' dots go yellow when this device loses its connection. */
+  userId?: number;
   anim: AnimFrame | null;
   /** Pieces the viewer may move right now. */
   movable: number[];
@@ -683,7 +686,7 @@ function ReactionLayer({ reactions, rot }: { reactions: ActiveReaction[]; rot: n
   );
 }
 
-export function Board({ game, seats, anim, movable, pieceStyle, popups, reactions, targets, targetKind, previewMove, countdown, dropped, onMove, onTarget, trickable = [], onTrick }: BoardProps) {
+export function Board({ game, seats, userId, anim, movable, pieceStyle, popups, reactions, targets, targetKind, previewMove, countdown, dropped, onMove, onTarget, trickable = [], onTrick }: BoardProps) {
   // Everyone sees the board the same way round (yellow top-left, red bottom-left), on every device.
   const rot = 0;
   const [hover, setHover] = useState<number | null>(null);
@@ -692,6 +695,7 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
   // The heroes to launch, shown over the hangar after a tap on its fifth piece.
   const [benchOpen, setBenchOpen] = useState(false);
   const [bombHover, setBombHover] = useState<number | null>(null);
+  const live = useSocketLive();
   // The trickster's swap: the viewer's piece picked first, then the other colours' pieces it can swap with.
   const [trickFrom, setTrickFrom] = useState<number | null>(null);
   useEffect(() => setTrickFrom(null), [game.seq]);
@@ -809,9 +813,16 @@ export function Board({ game, seats, anim, movable, pieceStyle, popups, reaction
           const wanted = game.rules.bounty && game.bounty?.seat === s && game.phase !== 'over' ? game.bounty.value : 0;
           const centre = toPx(HANGAR_CENTERS[s], rot);
           const opposite = 2 * centre.y - y;
+          // A person's connection, as a dot before their name.
+          const link = seat ? seatLink(seat, seat.userId === userId || seat.controllerId === userId, live) : null;
           return (
             <g key={s}>
               <text x={x} y={y} className="hangar-label" textAnchor="middle" dominantBaseline="central">
+                {link && (
+                  <tspan className={`link-glyph ${link}`} fill={LINK_COLOR[link]}>
+                    {'● '}
+                  </tspan>
+                )}
                 {medal}
                 {name.length > 13 ? `${name.slice(0, 12)}…` : name}
                 {seat?.kind === 'bot' && !seat.left ? ` ${seat.persona ? BOT_ICONS[seat.persona] : '🤖'}` : ''}

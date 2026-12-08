@@ -12,6 +12,7 @@ import {
   type RoomStatus,
   type RoomSummary,
   type RoomView,
+  type SeatLink,
   type SeatView,
   type ServerToClient,
 } from '../shared/protocol.ts';
@@ -39,6 +40,7 @@ import { medalsWon } from '../shared/awards.ts';
 import { drawReaction, reactionsFor, type ReactionDeck, type ShownReaction } from '../shared/reactions.ts';
 import { RANKED_MIN_PEOPLE } from '../shared/scoring.ts';
 import { eventDuration } from '../shared/timing.ts';
+import { PING_MS } from '../shared/wire.ts';
 import { limiter, unref, type Auth } from './auth.ts';
 import type { Hub, HubSocket } from './hub.ts';
 import type { Db } from './db.ts';
@@ -82,6 +84,12 @@ interface Room {
   updatedAt: number;
   // Runtime only.
   watchers: Map<string, number>;
+  /** The sockets watching it, for when each was last heard from. */
+  sockets: Map<string, ClientSocket>;
+  /** When each player's last connection here was last heard from, once it's gone. */
+  away: Map<number, number>;
+  /** The players' connections as last sent out, so a change gets sent. */
+  linkSig: string;
   timer: ReturnType<typeof setTimeout> | null;
   turnDeadline: number | null;
   busyUntil: number;
@@ -94,6 +102,12 @@ const HERO_PICK_MS = 60_000;
 const BOT_THINK_MS = { roll: 650, move: 550, bomb: 1100, box: 700, power: 900, place: 1100, vest: 700, hero: 1200 };
 const rand = (n: number) => randomInt(n);
 const OFFLINE_GRACE_MS = 6000;
+/**
+ * A player's connection, as the dot by their name shows it: good while heard from in the last LINK_WEAK_MS (the client
+ * pings every PING_MS), weak after that or for LINK_LOST_MS after the connection went (it may come back), then lost.
+ */
+const LINK_WEAK_MS = PING_MS + 10_000;
+const LINK_LOST_MS = 60_000;
 const KEEP_FINISHED_MS = 6 * 3600 * 1000;
 const EXPIRE_WAITING_MS = 48 * 3600 * 1000;
 const MAX_WAITING_PER_HOST = 5;
@@ -138,7 +152,7 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
     const data = {
       hostId: room.hostId,
       settings: room.settings,
-      seats: room.seats.map(({ online: _online, ...s }) => s),
+      seats: room.seats.map(({ online: _online, link: _link, ...s }) => s),
       game: room.game,
       events: room.events,
       statsRecorded: room.statsRecorded,
@@ -182,6 +196,9 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
           createdAt: row.created_at,
           updatedAt: row.updated_at,
           watchers: new Map(),
+          sockets: new Map(),
+          away: new Map(),
+          linkSig: '',
           timer: null,
           turnDeadline: null,
           busyUntil: 0,
@@ -207,6 +224,18 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
   const seatOnline = (room: Room, s: SeatView) => isOnline(room, s.userId) || isOnline(room, s.controllerId);
   const involved = (room: Room, userId: number) => room.seats.some((s) => playsFor(s, userId));
 
+  /** How a seat's player is connected: through their own device, or the one they're played from. */
+  function linkOf(room: Room, s: SeatView, now = Date.now()): SeatLink {
+    const ids = [s.userId, s.controllerId].filter((id) => id !== undefined);
+    let heard = -Infinity;
+    for (const socket of room.sockets.values()) if (ids.includes(socket.data.user.id)) heard = Math.max(heard, socket.lastSeen);
+    if (heard > -Infinity) return now - heard <= LINK_WEAK_MS ? 'good' : 'weak';
+    const gone = Math.max(-Infinity, ...ids.map((id) => room.away.get(id) ?? -Infinity));
+    return now - gone < LINK_LOST_MS ? 'weak' : 'lost';
+  }
+  /** Every seated player's connection, as one string, to tell when one changes. */
+  const linksOf = (room: Room) => room.seats.map((s) => (s.userId !== undefined && !s.left ? linkOf(room, s) : '')).join();
+
   /** Pauses or resumes, keeping the time spent paused out of the game clock. */
   function setPaused(room: Room, paused: boolean) {
     if (paused && !room.paused) room.pausedAt = Date.now();
@@ -226,6 +255,7 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
   }
 
   function view(room: Room): RoomView {
+    room.linkSig = linksOf(room);
     const seatedUsers = new Set(room.seats.filter((s) => s.kind === 'human').flatMap((s) => [s.userId, s.controllerId]));
     const spectators = new Set([...room.watchers.values()].filter((id) => !seatedUsers.has(id))).size;
     return {
@@ -233,7 +263,7 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
       hostId: room.hostId,
       status: room.status,
       settings: room.settings,
-      seats: room.seats.map((s) => (s.userId !== undefined ? { ...s, online: seatOnline(room, s) } : { ...s })),
+      seats: room.seats.map((s) => (s.userId !== undefined ? { ...s, online: seatOnline(room, s), ...(s.left ? {} : { link: linkOf(room, s) }) } : { ...s })),
       game: room.game,
       turnDeadline: room.turnDeadline,
       serverNow: Date.now(),
@@ -341,9 +371,22 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
   // ---------- game flow ----------
 
   function startGame(room: Room) {
+    const players = room.seats.filter(occupied);
+    if (players.length < 2) throw new InputError('At least two players are needed to start');
+    // Who plays which colour is drawn now, so nobody can pick it beforehand. The colours themselves are drawn too:
+    // three players leave a random one empty, and two sit opposite each other, yellow and green or blue and red.
+    const shuffle = <T>(xs: T[]) => {
+      for (let k = xs.length - 1; k > 0; k--) {
+        const j = randomInt(k + 1);
+        [xs[k], xs[j]] = [xs[j], xs[k]];
+      }
+      return xs;
+    };
+    const colours: Seat[] = players.length === 2 ? ([[0, 2], [1, 3]] as Seat[][])[randomInt(2)] : shuffle([0, 1, 2, 3] as Seat[]).slice(0, players.length);
+    shuffle(players);
+    room.seats = room.seats.map(() => ({ kind: 'closed' }));
+    colours.forEach((seat, k) => (room.seats[seat] = players[k]));
     const active = room.seats.flatMap((s, i) => (occupied(s) ? [i as Seat] : []));
-    if (active.length < 2) throw new InputError('At least two players are needed to start');
-    room.seats = room.seats.map((s) => (s.kind === 'open' ? { kind: 'closed' } : s));
     room.game = createGame(active, room.settings.rules, active[randomInt(active.length)], rand);
     room.gifDeck = {};
     room.status = 'playing';
@@ -542,6 +585,8 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
   function watch(socket: ClientSocket, room: Room) {
     const wasOnline = isOnline(room, socket.data.user.id);
     room.watchers.set(socket.id, socket.data.user.id);
+    room.sockets.set(socket.id, socket);
+    room.away.delete(socket.data.user.id);
     socket.data.watching.add(room.code);
     socket.join(`room:${room.code}`);
     if (!wasOnline) schedule(room);
@@ -552,7 +597,9 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
     socket.data.watching.delete(code);
     socket.leave(`room:${code}`);
     if (!room || !room.watchers.delete(socket.id)) return;
+    room.sockets.delete(socket.id);
     if (!isOnline(room, socket.data.user.id)) {
+      room.away.set(socket.data.user.id, socket.lastSeen);
       schedule(room);
       broadcast(room);
     }
@@ -606,6 +653,9 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
           createdAt: now,
           updatedAt: now,
           watchers: new Map(),
+          sockets: new Map(),
+          away: new Map(),
+          linkSig: '',
           timer: null,
           turnDeadline: null,
           busyUntil: 0,
@@ -882,8 +932,18 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
   }, 10 * 60 * 1000);
   unref(sweep);
 
+  // The dots by the players' names: send the room out again when someone's connection changes.
+  const linkCheck = setInterval(() => {
+    for (const room of rooms.values()) {
+      if (!room.watchers.size || room.status === 'finished') continue;
+      if (linksOf(room) !== room.linkSig) broadcast(room);
+    }
+  }, 5000);
+  unref(linkCheck);
+
   function shutdown() {
     clearInterval(sweep);
+    clearInterval(linkCheck);
     for (const room of rooms.values()) {
       if (room.timer) clearTimeout(room.timer);
       save(room);

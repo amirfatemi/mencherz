@@ -4,6 +4,7 @@ import { BOT_ICONS, BOT_NAMES, BOT_STYLES, DRAGON_NAME, type SeatView } from '..
 import { DRAGON_PATH, DRAGON_PRIZE, ZOMBIE_KILL, roundsUntil, type GameEvent, type GameState } from '../../../shared/rules.ts';
 import { EARLY_UNTIL, KING, LATE_FROM, POINTS, REVENGE, killStreakBonus } from '../../../shared/scoring.ts';
 import { describe, seatName } from '../events.ts';
+import { LinkDot } from './LinkDot.tsx';
 
 export const MEDALS = ['🥇', '🥈', '🥉', '4th'];
 const ordinal = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
@@ -32,11 +33,6 @@ function Marks({ s, vests, userId }: { s: SeatView; vests: number; userId: numbe
       {s.kind === 'human' && s.controllerId !== undefined && (
         <span className="mark" title={s.controllerId === userId ? 'Plays on this device' : `Plays on ${s.controllerName}'s device`}>
           📱
-        </span>
-      )}
-      {s.kind === 'human' && !s.online && (
-        <span className="mark" title="Away — their turns are played for them">
-          💤
         </span>
       )}
       {vests > 0 && (
@@ -149,6 +145,7 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
                 <td className="place">{placeOf(i)}</td>
                 <td className="who">
                   <span className="swatch" />
+                  <LinkDot s={seats[seat]} mine={seats[seat].userId === userId || seats[seat].controllerId === userId} />
                   <span className="who-name">{seatName(seats, seat)}</span>
                   <Marks
                     s={seats[seat]}

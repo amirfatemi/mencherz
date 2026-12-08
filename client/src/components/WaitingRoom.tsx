@@ -5,6 +5,7 @@ import { BOT_ICONS, BOT_NAMES, BOT_STYLES, botName, peopleIn, type PublicUser, t
 import { RANKED_MIN_PEOPLE } from '../../../shared/scoring.ts';
 import { navigate } from '../router.ts';
 import { call } from '../socket.ts';
+import { LinkDot } from './LinkDot.tsx';
 import { Modal } from './Modal.tsx';
 import { SettingsForm } from './SettingsForm.tsx';
 
@@ -88,7 +89,7 @@ function SeatCard({ view, seat, s, user, isHost, mySeat, onError, onAddLocal }: 
             {s.name?.[0]?.toUpperCase()}
           </span>
           <span className="seat-name">{s.name}</span>
-          <span className={`dot ${s.online ? 'on' : 'off'}`} title={s.online ? 'Here' : 'Not here'} />
+          <LinkDot s={s} mine={s.userId === user.id || s.controllerId === user.id} />
         </div>
         <div className="seat-tags">
           {s.userId === view.hostId && <span className="pill">Host</span>}
@@ -209,6 +210,7 @@ export function WaitingRoom({ view, user }: { view: RoomView; user: PublicUser }
               ? 'Share the link, fill the seats with friends or computers, then start. Playing together on this device? Use “📱 Add player here” on a seat.'
               : `Waiting for ${host?.name ?? 'the host'} to start the game.`}
           </p>
+          <p className="muted small">🎲 Who plays which colour is drawn at random when the game starts. The dot by a name is their connection: 🟢 here, 🟡 weak or just dropped out, 🔴 gone.</p>
         </div>
         <div className="invite">
           <div className="invite-code" aria-label="Game code">

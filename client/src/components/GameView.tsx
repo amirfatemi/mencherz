@@ -292,6 +292,7 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
           <Board
             game={game}
             seats={view.seats}
+            userId={user.id}
             anim={stream.anim}
             movable={movable}
             pieceStyle={pieceStyle}

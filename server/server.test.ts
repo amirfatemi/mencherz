@@ -329,9 +329,10 @@ describe('online game', () => {
     // The heroes the two people picked are counted for the admin, with the game, and the winner's as a win; the bot's aren't.
     assert.equal((await fetch(`${base}/api/admin/heroes`, { headers: { cookie: aliceCookie } })).status, 403);
     const heroes = (await (await fetch(`${base}/api/admin/heroes`, { headers: { cookie: await bossCookie() } })).json()) as HeroStat[];
-    const picked = [0, 1].flatMap((seat) => final.game!.heroTeams[seat]);
+    const people = final.seats.flatMap((s, i) => (s.kind === 'human' ? [i] : []));
+    const picked = people.flatMap((seat) => final.game!.heroTeams[seat]);
     const count = (k: string) => picked.filter((x) => x === k).length;
-    const winnerTeam = [0, 1].includes(final.game!.standings[0]) ? final.game!.heroTeams[final.game!.standings[0]] : [];
+    const winnerTeam = people.includes(final.game!.standings[0]) ? final.game!.heroTeams[final.game!.standings[0]] : [];
     for (const k of new Set(picked)) {
       const row = heroes.find((r) => r.kind === k)!;
       assert.ok(row && row.picks >= count(k) && row.games >= count(k), `${k} counted`);
@@ -350,17 +351,18 @@ describe('online game', () => {
       assert.deepEqual(record.players.map((p) => p.place), [1, 2, 3]);
       assert.deepEqual(
         record.players.map((p) => [p.name, p.kind, p.points]),
-        final.game!.standings.map((seat) => [['alice', 'bob', botName(final.seats[2], 2)][seat], seat === 2 ? 'bot' : 'human', final.game!.stats[seat].points]),
+        final.game!.standings.map((seat) => [final.seats[seat].kind === 'bot' ? botName(final.seats[seat], seat) : final.seats[seat].name, final.seats[seat].kind, final.game!.stats[seat].points]),
       );
       assert.ok(record.finishedAt >= record.startedAt && record.awards.length > 0);
     }
 
-    // The green computer player is on the leaderboard under its character's name, and so is the dragon.
-    const persona = final.seats[2].persona!;
+    // The computer player is on the leaderboard under its character's name, and so is the dragon.
+    const botSeat = final.seats.findIndex((s) => s.kind === 'bot');
+    const persona = final.seats[botSeat].persona!;
     assert.ok(persona, 'the bot drew a character');
     const board = (await (await fetch(`${base}/api/leaderboard`, { headers: { cookie: bobCookie } })).json()) as LeaderRow[];
     const bot = board.find((r) => r.npc === 'bot')!;
-    assert.deepEqual([bot.username, bot.persona, bot.gamesPlayed, bot.points], [BOT_NAMES[persona], persona, 1, final.game!.stats[2].points]);
+    assert.deepEqual([bot.username, bot.persona, bot.gamesPlayed, bot.points], [BOT_NAMES[persona], persona, 1, final.game!.stats[botSeat].points]);
     const dragon = board.find((r) => r.npc === 'dragon')!;
     assert.deepEqual([dragon.username, dragon.gamesPlayed, dragon.points, dragon.wins], [DRAGON_NAME, 1, final.game!.dragonStats.points, 0]);
 
@@ -455,17 +457,21 @@ describe('local players', () => {
     assert.ok(reactions.every((r) => REACTION_BY_ID.has(r.id)));
 
     const g = final.game!;
+    // Colours are drawn at the start: find where each of them ended up.
+    const kidSeat = final.seats.findIndex((s) => s.name === 'kid');
+    const hostSeat = final.seats.findIndex((s) => s.name === 'tablet');
+    assert.equal(final.seats[kidSeat].controllerId, hostId, 'still played at the host device');
     const kidMe = await getJson<PublicUser>('/me', kidCookie);
     assert.equal(kidMe.gamesPlayed, 1);
-    assert.equal(kidMe.points, g.stats[1].points);
-    assert.equal(kidMe.wins, g.standings[0] === 1 ? 1 : 0);
+    assert.equal(kidMe.points, g.stats[kidSeat].points);
+    assert.equal(kidMe.wins, g.standings[0] === kidSeat ? 1 : 0);
 
     const board = await getJson<LeaderRow[]>('/leaderboard', kidCookie);
-    assert.equal(board.find((r) => r.username === 'kid')?.points, g.stats[1].points);
-    assert.equal(board.find((r) => r.username === 'tablet')?.points, g.stats[0].points);
+    assert.equal(board.find((r) => r.username === 'kid')?.points, g.stats[kidSeat].points);
+    assert.equal(board.find((r) => r.username === 'tablet')?.points, g.stats[hostSeat].points);
     assert.ok(board.every((r, i) => i === 0 || board[i - 1].points >= r.points), 'sorted by points');
     const kidRow = board.find((r) => r.username === 'kid')!;
-    assert.deepEqual([kidRow.captures, kidRow.lost], [g.stats[1].captures, g.stats[1].lost], 'hits made and taken add up');
+    assert.deepEqual([kidRow.captures, kidRow.lost], [g.stats[kidSeat].captures, g.stats[kidSeat].lost], 'hits made and taken add up');
     assert.ok(kidRow.minutes >= 1, 'every counted game adds at least a minute');
     assert.equal(final.clockRunning, false);
     assert.ok(final.playedMs > 0);
@@ -564,10 +570,62 @@ describe('pause', () => {
     const resumed = await call<RoomView>(host, 'room:join', { code });
     assert.equal(resumed.paused, false);
     // The game carries on: the host can roll on their turn, or the bot plays its own.
-    if (resumed.game!.turn === 0) await playAsBot(host, code, resumed.game!);
+    if (resumed.seats[resumed.game!.turn].kind === 'human') await playAsBot(host, code, resumed.game!);
     else await new Promise((r) => setTimeout(r, 300));
     const on = await call<RoomView>(host, 'room:join', { code });
     assert.ok(on.game!.seq > before.game!.seq, 'play went on');
+    host.disconnect();
+  });
+});
+
+describe('connections', () => {
+  test('each seated person shows how they are connected: good, then weak once they drop out', async () => {
+    const amy = await socketFor(await signUp('amy'));
+    const ben = await socketFor(await signUp('ben'));
+    const { code } = await call<{ code: string }>(amy, 'room:create', {
+      settings: { name: 'Links', isPublic: false, turnSeconds: 0 },
+      seats: [{ kind: 'host' }, { kind: 'open' }, { kind: 'bot', botLevel: 'easy' }, { kind: 'closed' }],
+    });
+    await call(amy, 'room:join', { code });
+    await call(ben, 'room:join', { code });
+    const both = await call<RoomView>(amy, 'room:join', { code });
+    assert.deepEqual(both.seats.map((s) => s.link), ['good', 'good', undefined, undefined], 'people only');
+    const update = new Promise<RoomView>((resolve) => amy.on('room:update', (u: RoomUpdate) => u.room.seats[1].link === 'weak' && resolve(u.room)));
+    ben.disconnect();
+    const after = await update;
+    assert.deepEqual([after.seats[0].link, after.seats[1].link, after.seats[1].online], ['good', 'weak', false], 'just gone: it may come back');
+    amy.disconnect();
+  });
+});
+
+describe('colours', () => {
+  test('who plays which colour is drawn when the game starts, the colours left empty too', async () => {
+    const host = await socketFor(await signUp('shuffler'));
+    const seen = new Set<number>();
+    const empty = new Set<number>();
+    for (let n = 0; n < 8; n++) {
+      const { code } = await call<{ code: string }>(host, 'room:create', {
+        settings: { name: `Draw ${n}`, isPublic: false, turnSeconds: 0 },
+        seats: [{ kind: 'host' }, { kind: 'bot', botLevel: 'easy' }, { kind: 'closed' }, { kind: 'bot', botLevel: 'easy' }],
+        startNow: true,
+      });
+      const v = await call<RoomView>(host, 'room:join', { code });
+      seen.add(v.seats.findIndex((s) => s.kind === 'human'));
+      empty.add(v.seats.findIndex((s) => s.kind === 'closed'));
+      assert.deepEqual([v.seats.filter((s) => s.kind === 'closed').length, v.seats.filter((s) => s.kind === 'bot').length], [1, 2], 'three players still');
+      assert.deepEqual([...v.game!.active].sort(), v.seats.flatMap((s, i) => (s.kind === 'closed' ? [] : [i])));
+      await call(host, 'room:leave', { code }).catch(() => {});
+    }
+    assert.ok(seen.size > 1, `the host sat at ${[...seen]} in eight games`);
+    assert.ok(empty.size > 1, `the empty colour was ${[...empty]} in eight games`);
+    // Two players sit opposite each other.
+    const pair = await call<{ code: string }>(host, 'room:create', {
+      settings: { name: 'Pair', isPublic: false, turnSeconds: 0 },
+      seats: [{ kind: 'host' }, { kind: 'bot', botLevel: 'easy' }, { kind: 'closed' }, { kind: 'closed' }],
+      startNow: true,
+    });
+    const two = await call<RoomView>(host, 'room:join', { code: pair.code });
+    assert.ok(['0,2', '1,3'].includes(two.game!.active.join()), `opposite: ${two.game!.active}`);
     host.disconnect();
   });
 });

@@ -3705,3 +3705,38 @@ svg.board {
     width: auto;
   }
 }
+
+/* A person's connection, by their name: green here, yellow weak or just gone, red gone. */
+.link-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-inline: 2px 6px;
+  vertical-align: middle;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0, 0, 0, 0.12);
+}
+.link-dot.good {
+  background: #43a047;
+}
+.link-dot.weak {
+  background: #fbc02d;
+  animation: link-blink 1.2s ease-in-out infinite;
+}
+.link-dot.lost {
+  background: #e53935;
+}
+@keyframes link-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .link-dot.weak {
+    animation: none;
+  }
+}
+.link-glyph.weak {
+  animation: link-blink 1.2s ease-in-out infinite;
+}

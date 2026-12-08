@@ -6,6 +6,12 @@ import type { GameEvent, GameState, HeroKind, PowerChoice, Rules } from './rules
 
 export type SeatKind = 'open' | 'closed' | 'human' | 'bot';
 
+/**
+ * A player's connection: 'good' (heard from in the last half minute), 'weak' (gone quiet, or just dropped out and
+ * may come back) or 'lost' (gone a minute or more: their turns are played for them).
+ */
+export type SeatLink = 'good' | 'weak' | 'lost';
+
 export interface SeatView {
   kind: SeatKind;
   userId?: number;
@@ -14,6 +20,8 @@ export interface SeatView {
   /** A computer player's character, drawn when the seat became a bot: it names the bot and says how it plays. */
   persona?: BotPersona;
   online?: boolean;
+  /** How the player is connected, for the dot by their name (people only). */
+  link?: SeatLink;
   /** A human who left mid-game; a bot plays for them. */
   left?: boolean;
   /** Set for a player sitting at someone else's device: that user plays this seat for them. */
