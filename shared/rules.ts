@@ -357,8 +357,6 @@ export interface Ambush {
  */
 export type PowerChoice = BridgeKind | 'box' | 'safe' | 'ambush' | 'superBomb' | 'zombie';
 export const POWER_CHOICES: readonly PowerChoice[] = ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb', 'zombie'];
-/** Powers that can be picked only once a game: whoever picks one first uses it up for everyone. */
-export const ONCE_POWERS: readonly PowerChoice[] = ['ambush'];
 /** What gets put on a square in the 'place' phase. */
 export type Placeable = Exclude<PowerChoice, 'ambush' | 'zombie'>;
 
@@ -382,14 +380,14 @@ export interface Zombie {
 /** Knocking out a zombie, or blowing one up with your bomb. */
 export const ZOMBIE_KILL = 2;
 /**
- * Powers that rest: after each use, not on offer again for POWER_REST_ROUNDS rounds, for anyone (each on its own).
- * The big ones (BIG_POWERS), the super bomb and the zombie, also wait until round POWER_FROM_ROUNDS and never come
- * while the dragon is on the board.
+ * Rounds each power rests after it's used, for everyone (each on its own), before it's on offer again; 0: it never
+ * rests. The super bomb and the zombie (LATE_POWERS) also wait until round POWER_FROM_ROUNDS, and the super bomb never
+ * comes while the dragon is on the board.
  */
-export const RESTING_POWERS: readonly PowerChoice[] = ['heaven', 'hell', 'superBomb', 'zombie'];
-export const BIG_POWERS: readonly PowerChoice[] = ['superBomb', 'zombie'];
+export const POWER_REST: Record<PowerChoice, number> = { heaven: 15, hell: 15, box: 0, safe: 0, ambush: 15, superBomb: 20, zombie: 15 };
+export const RESTING_POWERS: readonly PowerChoice[] = POWER_CHOICES.filter((c) => POWER_REST[c] > 0);
+export const LATE_POWERS: readonly PowerChoice[] = ['superBomb', 'zombie'];
 export const POWER_FROM_ROUNDS = 15;
-export const POWER_REST_ROUNDS = 15;
 /** The most zombies on the board at once, zombie dragons too: past that a bite sends the piece home but makes none. */
 export const MAX_ZOMBIES = 4;
 /** How many rounds a safe square lasts. */
@@ -634,8 +632,6 @@ export interface GameState {
   placing: Placeable | null;
   safe: SafeSquare[];
   ambush: Ambush | null;
-  /** ONCE_POWERS already picked this game. */
-  usedPowers: PowerChoice[];
   /** The surprise event in play: its kind, its number this game (so it's announced once), and until when. */
   event: { kind: WorldEventKind; n: number; until: number } | null;
   /** The turn number of the next surprise event. */
@@ -651,7 +647,7 @@ export interface GameState {
   dragonAt: number;
   /** The dragon's last explosion, numbered so it's shown once: where, what it took (or a vest saved), and who a rider saved. */
   dragonBlast: { n: number; at: number; hit: BlastVictim[]; saved?: HeroSave[] } | null;
-  /** The turn number from which each of RESTING_POWERS is on offer again (BIG_POWERS from POWER_FROM_ROUNDS, then after each use). */
+  /** The turn number from which each of RESTING_POWERS is on offer again (LATE_POWERS from POWER_FROM_ROUNDS, then after each use). */
   powerRest?: Partial<Record<PowerChoice, number>>;
   /**
    * The turn number the game ends at, set when the second player brings every piece home (ENDGAME_ROUNDS later);
@@ -1041,13 +1037,12 @@ export function createGame(active: Seat[], rules: Rules = DEFAULT_RULES, firstTu
     placing: null,
     safe: [],
     ambush: null,
-    usedPowers: [],
     event: null,
     eventAt: 1 + EVENT_EVERY_ROUNDS * order.length,
     bounty: null,
     dragon: null,
     dragonAt: 1 + DRAGON_FIRST_ROUNDS * order.length,
-    powerRest: Object.fromEntries(BIG_POWERS.map((c) => [c, 1 + POWER_FROM_ROUNDS * order.length])),
+    powerRest: Object.fromEntries(LATE_POWERS.map((c) => [c, 1 + POWER_FROM_ROUNDS * order.length])),
     endsAt: null,
     dragonBlast: null,
     zombies: [],
@@ -1838,8 +1833,7 @@ function newRound(s: GameState, rand: Rand): void {
     startEvent(s, rand);
     s.eventAt = s.turnNo + roundsOf(s, EVENT_EVERY_ROUNDS);
   }
-  // Not while zombies are about: one big danger at a time.
-  if (s.rules.dragon && !s.dragon && !(s.zombies ?? []).length && s.turnNo >= (s.dragonAt ?? 0)) {
+  if (s.rules.dragon && !s.dragon && s.turnNo >= (s.dragonAt ?? 0)) {
     const free = emptySquares(s);
     if (free.length) {
       const square = free[rand(free.length)];
@@ -2670,15 +2664,15 @@ export function powerRestLeft(state: GameState, choice: PowerChoice): number {
 }
 
 /**
- * The powers the player on a power square may pick: all but the once-a-game ones already used and the resting ones,
- * and the super bomb and the zombie only while the dragon is away (a zombie only while there's room for one).
+ * The powers the player on a power square may pick: all but the resting ones, the super bomb only while the dragon
+ * is away, and a zombie only while there's room for one.
  */
 export function availablePowers(state: GameState): PowerChoice[] {
   return POWER_CHOICES.filter((c) => {
-    if (ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)) return false;
-    if (RESTING_POWERS.includes(c) && powerRestLeft(state, c) > 0) return false;
-    if (!BIG_POWERS.includes(c)) return true;
-    return !state.dragon && (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES);
+    if (powerRestLeft(state, c) > 0) return false;
+    if (c === 'superBomb') return !state.dragon;
+    if (c === 'zombie') return (state.zombies ?? []).length < MAX_ZOMBIES;
+    return true;
   });
 }
 
@@ -2695,16 +2689,14 @@ export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = d
   if (state.phase !== 'power') throw new RuleError('Not time to pick a power');
   if (!POWER_CHOICES.includes(choice)) throw new RuleError('Unknown power');
   if (!availablePowers(state).includes(choice)) {
-    if (!RESTING_POWERS.includes(choice)) throw new RuleError('That power has already been used this game');
-    if (BIG_POWERS.includes(choice) && state.dragon) throw new RuleError('Not while the dragon is on the board');
+    if (choice === 'superBomb' && state.dragon) throw new RuleError('Not while the dragon is on the board');
     const left = powerRestLeft(state, choice);
     if (left) throw new RuleError(`That power is back in ${left} rounds`);
     throw new RuleError('There is no room for another zombie');
   }
   const s = structuredClone(state);
   s.seq++;
-  if (ONCE_POWERS.includes(choice)) (s.usedPowers ??= []).push(choice);
-  if (RESTING_POWERS.includes(choice)) (s.powerRest ??= {})[choice] = holdUntil(s, POWER_REST_ROUNDS);
+  if (POWER_REST[choice]) (s.powerRest ??= {})[choice] = holdUntil(s, POWER_REST[choice]);
   const event: PowerEvent = { type: 'power', seat: s.turn, choice };
   if (choice === 'zombie') {
     // It comes in on a random free square, like the dragon.

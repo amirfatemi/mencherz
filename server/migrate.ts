@@ -43,7 +43,8 @@ export function upgradeGame(game: GameState): GameState {
   const renamed = g as GameState & { sirat?: GameState['ambush'] };
   g.ambush ??= renamed.sirat ?? null;
   delete renamed.sirat;
-  g.usedPowers = (g.usedPowers ?? []).map((c) => ((c as string) === 'sirat' ? 'ambush' : c));
+  // Powers used to be once a game; they all rest now.
+  delete (g as GameState & { usedPowers?: unknown }).usedPowers;
   // Events and the dragon start their count from now in older games.
   g.event ??= null;
   g.eventAt ??= g.turnNo + EVENT_EVERY_ROUNDS * g.active.length;

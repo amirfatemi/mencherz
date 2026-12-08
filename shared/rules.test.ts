@@ -74,7 +74,7 @@ import {
   LAUNCH,
   HERO_REST,
   POWER_FROM_ROUNDS,
-  POWER_REST_ROUNDS,
+  POWER_REST,
   ENDGAME_ROUNDS,
   FROST_STILL_ROLLS,
   trickTargets,
@@ -88,11 +88,9 @@ import {
   THIEF_TIMES,
   type BombEvent,
   type HeroKind,
-  type PowerChoice,
   EVENT_BOOST,
   EVENT_EVERY_ROUNDS,
   WORLD_EVENTS,
-  ONCE_POWERS,
   canLaunch,
   MAX_ZOMBIES,
   TRACK_AT,
@@ -1268,7 +1266,7 @@ describe('safe squares and the ambush', () => {
   });
 });
 
-describe('once-a-game powers and the super bomb', () => {
+describe('resting powers and the super bomb', () => {
   function power(seats: Seat[] = [0, 1, 2]) {
     const g = at(game(seats, { powerSquares: true }), 0, [3]);
     g.powerRest = {};
@@ -1277,62 +1275,60 @@ describe('once-a-game powers and the super bomb', () => {
     return applyMove(g, 0, () => 0).state;
   }
 
-  test('the ambush can be picked once a game; boxes and safe squares any time', () => {
-    assert.deepEqual(ONCE_POWERS, ['ambush']);
-    const g = applyPower(power(), 'ambush', () => 0, 1).state;
-    assert.deepEqual(g.usedPowers, ['ambush']);
-    const later = power();
-    later.usedPowers = ['ambush'];
-    assert.deepEqual(availablePowers(later), ['heaven', 'hell', 'box', 'safe', 'superBomb', 'zombie']);
-    assert.throws(() => applyPower(later, 'ambush', () => 0, 1), /already been used/);
-    assert.deepEqual(applyPower(later, 'box').state.usedPowers, ['ambush'], 'a box never runs out');
-    assert.deepEqual(applyPower(later, 'superBomb').state.usedPowers, ['ambush'], 'nor does the super bomb');
+  test('boxes and safe squares can be picked any time; the bridges and the ambush rest 15 rounds after each use, the super bomb 20', () => {
+    assert.deepEqual(POWER_REST, { heaven: 15, hell: 15, box: 0, safe: 0, ambush: 15, superBomb: 20, zombie: 15 });
+    const p = power();
+    assert.deepEqual(availablePowers(p), ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb', 'zombie']);
+    for (const c of ['box', 'safe'] as const) assert.deepEqual(applyPower(p, c).state.powerRest, {}, `a ${c} never rests`);
+    for (const c of ['heaven', 'hell', 'ambush', 'superBomb', 'zombie'] as const) {
+      assert.equal(applyPower(p, c, () => 0, 1).state.powerRest?.[c], p.turnNo + POWER_REST[c] * 3, c);
+    }
     // A zombie only while there's room for one more.
-    later.zombies = Array.from({ length: MAX_ZOMBIES }, (_, i) => ({ at: TRACK_AT[i] }));
-    assert.deepEqual(availablePowers(later), ['heaven', 'hell', 'box', 'safe', 'superBomb']);
+    const full = power();
+    full.zombies = Array.from({ length: MAX_ZOMBIES }, (_, i) => ({ at: TRACK_AT[i] }));
+    assert.deepEqual(availablePowers(full), ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb']);
   });
 
-  test('each bridge rests 15 rounds after it is used, for everyone, then comes back; the dragon does not stop them', () => {
+  test('a power resting is greyed for everyone, then comes back; the dragon does not stop the bridges, the ambush or the zombie', () => {
     const p = power();
-    const picked = applyPower(p, 'heaven').state;
-    assert.deepEqual([picked.usedPowers ?? [], picked.powerRest?.heaven], [[], p.turnNo + POWER_REST_ROUNDS * 3]);
+    const picked = applyPower(p, 'ambush', () => 0, 1).state;
     const next = structuredClone(picked);
     Object.assign(next, { phase: 'power', placing: null, turnNo: picked.turnNo + 3 });
-    assert.deepEqual([availablePowers(next).includes('heaven'), availablePowers(next).includes('hell'), powerRestLeft(next, 'heaven')], [false, true, POWER_REST_ROUNDS - 1]);
-    assert.throws(() => applyPower(next, 'heaven'), /back in 14 rounds/);
-    next.turnNo = picked.powerRest!.heaven!;
-    assert.ok(availablePowers(next).includes('heaven'), 'back after 15 rounds');
+    assert.deepEqual([availablePowers(next).includes('ambush'), availablePowers(next).includes('hell'), powerRestLeft(next, 'ambush')], [false, true, POWER_REST.ambush - 1]);
+    assert.throws(() => applyPower(next, 'ambush', () => 0, 1), /back in 14 rounds/);
+    next.turnNo = picked.powerRest!.ambush!;
+    assert.ok(availablePowers(next).includes('ambush'), 'back after 15 rounds');
     next.dragon = { at: TRACK_AT[40], moved: 0, sixes: 0 };
-    assert.deepEqual(['heaven', 'hell'].map((c) => availablePowers(next).includes(c as PowerChoice)), [true, true], 'with the dragon out too');
+    assert.deepEqual(availablePowers(next), ['heaven', 'hell', 'box', 'safe', 'ambush', 'zombie'], 'with the dragon out, all but the super bomb');
+    assert.throws(() => applyPower(next, 'superBomb'), /Not while the dragon/);
   });
 
-  test('the super bomb and the zombie come from round 15, never while the dragon is out, and rest 15 rounds after each use', () => {
+  test('the super bomb and the zombie come from round 15; then the super bomb rests 20 rounds after each use, the zombie 15', () => {
     const land = (patch: Partial<GameState> = {}) => {
       const g = at(game([0, 1, 2], { powerSquares: true }), 0, [3]);
       g.power = [trackIndex(0, 5)];
       Object.assign(g, { phase: 'move', dice: 2, movable: [0] }, patch);
       return applyMove(g, 0, () => 0).state;
     };
-    assert.deepEqual([POWER_FROM_ROUNDS, POWER_REST_ROUNDS], [15, 15]);
-    // At the start both rest until round 15.
+    assert.equal(POWER_FROM_ROUNDS, 15);
+    // At the start both rest until round 15; the others are there.
     const early = land();
-    assert.deepEqual([availablePowers(early).includes('superBomb'), availablePowers(early).includes('zombie')], [false, false]);
+    assert.deepEqual(availablePowers(early), ['heaven', 'hell', 'box', 'safe', 'ambush']);
     assert.equal(powerRestLeft(early, 'zombie'), POWER_FROM_ROUNDS);
     assert.throws(() => applyPower(early, 'superBomb'), /back in 15 rounds/);
     // From round 15 both are there.
     const later = land({ turnNo: 1 + POWER_FROM_ROUNDS * 3 });
     assert.deepEqual([availablePowers(later).includes('superBomb'), availablePowers(later).includes('zombie')], [true, true]);
-    // A pick rests that one, for everyone, 15 rounds; the other is still there.
-    const picked = applyPower(later, 'zombie', () => 0).state;
-    assert.equal(picked.powerRest?.zombie, later.turnNo + POWER_REST_ROUNDS * 3);
+    // A pick rests that one, for everyone; the other is still there.
+    const picked = applyPower(later, 'superBomb', () => 0).state;
+    assert.equal(picked.powerRest?.superBomb, later.turnNo + POWER_REST.superBomb * 3);
     const next = structuredClone(picked);
-    Object.assign(next, { phase: 'power', turnNo: picked.turnNo + 3 });
-    assert.deepEqual([availablePowers(next).includes('zombie'), availablePowers(next).includes('superBomb'), powerRestLeft(next, 'zombie')], [false, true, POWER_REST_ROUNDS - 1]);
-    // Not while the dragon is on the board.
+    Object.assign(next, { phase: 'power', placing: null, turnNo: picked.turnNo + 3 });
+    assert.deepEqual([availablePowers(next).includes('superBomb'), availablePowers(next).includes('zombie'), powerRestLeft(next, 'superBomb')], [false, true, 19]);
+    // The zombie can come while the dragon is on the board; the super bomb can't.
     const dragon = land({ turnNo: 1 + POWER_FROM_ROUNDS * 3, dragon: { at: TRACK_AT[40], moved: 0, sixes: 0 } });
-    assert.deepEqual([availablePowers(dragon).includes('superBomb'), availablePowers(dragon).includes('zombie')], [false, false]);
-    assert.throws(() => applyPower(dragon, 'zombie'), /Not while the dragon/);
-    assert.equal(applyPower(dragon, 'box').state.phase, 'place', 'the rest are there as usual');
+    assert.deepEqual([availablePowers(dragon).includes('superBomb'), availablePowers(dragon).includes('zombie')], [false, true]);
+    assert.equal(applyPower(dragon, 'zombie', () => 0).state.zombies.length, 1);
   });
 
   test('a super bomb also blows up every piece within three squares, ahead or behind, the owner\'s too', () => {
@@ -1710,7 +1706,7 @@ describe('zombies', () => {
     const r = applyPower(on, 'zombie', () => 0);
     assert.equal(r.event.square, 0, 'the first free square');
     assert.deepEqual([r.state.zombies, r.state.phase, r.state.turn], [[{ at: onTrack(0) }], 'roll', 1]);
-    assert.deepEqual(r.state.usedPowers ?? [], [], 'never used up, only resting');
+    assert.equal(r.state.powerRest?.zombie, on.turnNo + POWER_REST.zombie * 3, 'never used up, only resting');
   });
 
   test('they go back round the track with every roll, never up a home column, before the dragon', () => {
@@ -1834,15 +1830,15 @@ describe('zombies', () => {
     const s = applyMove(slay, 0);
     assert.deepEqual(s.event.zombies, [{ i: 0, at: back, atStep: 1, points: DRAGON_PRIZE.king, dragon: true }]);
     assert.deepEqual([s.state.zombies, s.state.dragonStats.slain, s.state.stats[1].dragons, s.state.stats[1].points], [[], 1, 1, DRAGON_PRIZE.king]);
-    // No new dragon while a zombie, the zombie dragon too, is about: one big danger at a time.
+    // A new dragon comes while zombies are about, the zombie dragon too: both are in the game.
     const both = game([0, 1], { dragon: true });
     both.zombies = [{ at: onTrack(40), dragon: true }];
     both.dragonAt = both.turnNo + 1;
     const n = applyRoll(both, 3).state;
-    assert.deepEqual([n.dragon, n.zombies[0].dragon], [null, true]);
-    n.zombies = [];
     Object.assign(n, { turn: 0, phase: 'roll' });
-    assert.ok(applyRoll(n, 3).state.dragon, 'once they are gone it comes');
+    const m = applyRoll(n, 3).state;
+    assert.ok(m.dragon, 'it comes, zombies or not');
+    assert.deepEqual(m.zombies.map((z) => z.dragon), [true], 'both are in the game');
   });
 });
 

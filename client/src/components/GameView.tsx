@@ -4,14 +4,14 @@ import { COLOR_HEX, type Seat } from '../../../shared/board.ts';
 import { peopleIn, type PublicUser, type SeatView } from '../../../shared/protocol.ts';
 import { RANKED_MIN_PEOPLE } from '../../../shared/scoring.ts';
 import {
-  BIG_POWERS,
   CHARM,
   HERO,
   HERO_BACK,
   HERO_TEAM,
   LAUNCH,
   MAX_ZOMBIES,
-  RESTING_POWERS,
+  POWER_FROM_ROUNDS,
+  POWER_REST,
   availablePowers,
   powerRestLeft,
   distinctMoves,
@@ -43,28 +43,28 @@ import { MEDALS, Scoreboard } from './Scoreboard.tsx';
 type Stream = ReturnType<typeof useRoomStream>;
 
 const POWER_BUTTONS: { choice: PowerChoice; label: string; className: string; title: string }[] = [
-  { choice: 'heaven', label: '🌈 Heaven bridge · +10', className: 'btn primary', title: 'Whoever lands on its start, you too, jumps 10 squares ahead. Then it rests 15 rounds.' },
-  { choice: 'hell', label: '🔥 Hell bridge · −20', className: 'btn danger', title: 'Whoever lands on its start, you too, falls 20 squares back. Then it rests 15 rounds.' },
+  { choice: 'heaven', label: '🌈 Heaven bridge · +10', className: 'btn primary', title: `Whoever lands on its start, you too, jumps 10 squares ahead. Then it rests ${POWER_REST.heaven} rounds.` },
+  { choice: 'hell', label: '🔥 Hell bridge · −20', className: 'btn danger', title: `Whoever lands on its start, you too, falls 20 squares back. Then it rests ${POWER_REST.hell} rounds.` },
   { choice: 'box', label: '🎁 Magic box', className: 'btn ghost', title: 'Hide a magic box on any empty square. Whoever lands on it first opens it — you too.' },
   { choice: 'safe', label: '🛡 Safe square', className: 'btn ghost', title: "For two rounds, your pieces on that square can't be knocked out." },
   {
     choice: 'ambush',
     label: '🏹 Ambush · شبیخون',
     className: 'btn ghost',
-    title: "For ten rounds a second flight line crosses another player's home column, and any flight over it knocks out the whole column. Once a game.",
+    title: `For ten rounds a second flight line crosses another player's home column, and any flight over it knocks out the whole column. Then it rests ${POWER_REST.ambush} rounds.`,
   },
   {
     choice: 'superBomb',
     label: '💥 Super bomb',
     className: 'btn danger',
-    title: 'Whoever lands on it blows up, with every piece within three squares ahead or behind. From round 15, never while the dragon is out, and 15 rounds apart.',
+    title: `Whoever lands on it blows up, with every piece within three squares ahead or behind. From round ${POWER_FROM_ROUNDS}, never while the dragon is out, and ${POWER_REST.superBomb} rounds apart.`,
   },
   {
     choice: 'zombie',
     label: '🧟 Zombie',
     className: 'btn ghost',
     title:
-      'A zombie comes in on a random square and goes backwards with every roll, before the dragon, until someone knocks it out (+2). Whoever it stops on goes home, yours too; a king bitten rises as another zombie. From round 15, never while the dragon is out, and 15 rounds apart.',
+      `A zombie comes in on a random square and goes backwards with every roll, before the dragon, until someone knocks it out (+2). Whoever it stops on goes home, yours too; a king bitten rises as another zombie. From round ${POWER_FROM_ROUNDS}, and ${POWER_REST.zombie} rounds apart.`,
   },
 ];
 
@@ -411,16 +411,14 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
               ) : pickingPower ? (
                 <div className="power-choices">
                   {POWER_BUTTONS.map((b) => {
-                    // Why a power can't be picked now: used up, resting, the dragon about, or no room for a zombie.
+                    // Why a power can't be picked now: the dragon about (the super bomb), resting, or no room for a zombie.
                     const off = availablePowers(game).includes(b.choice)
                       ? null
-                      : !RESTING_POWERS.includes(b.choice)
-                        ? { tag: 'used', title: 'Already used this game: the ambush can be picked only once' }
-                        : BIG_POWERS.includes(b.choice) && game.dragon
-                          ? { tag: '🐉', title: 'Not while the dragon is on the board' }
-                          : powerRestLeft(game, b.choice)
-                            ? { tag: `⏳ ${powerRestLeft(game, b.choice)} rounds`, title: `Back in ${powerRestLeft(game, b.choice)} rounds` }
-                            : { tag: 'full', title: `No room for another zombie: ${MAX_ZOMBIES} at most` };
+                      : b.choice === 'superBomb' && game.dragon
+                        ? { tag: '🐉', title: 'Not while the dragon is on the board' }
+                        : powerRestLeft(game, b.choice)
+                          ? { tag: `⏳ ${powerRestLeft(game, b.choice)} rounds`, title: `Back in ${powerRestLeft(game, b.choice)} rounds` }
+                          : { tag: 'full', title: `No room for another zombie: ${MAX_ZOMBIES} at most` };
                     return (
                       <button
                         key={b.choice}

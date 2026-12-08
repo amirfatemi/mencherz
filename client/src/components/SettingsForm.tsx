@@ -127,7 +127,7 @@ export function SettingsForm({ value, onChange }: Props) {
         <Toggle label="A 6 gives another roll" checked={rules.bonusRollOnSix} onChange={(v) => setRules({ bonusRollOnSix: v })} />
         <Toggle
           label="Power square ⚡"
-          hint="A square that moves every 5 rounds. End a move on it to pick a heaven bridge (+10), a hell bridge (−20), a magic box to hide, a safe square, an ambush, a super bomb or a zombie (it goes backwards with every roll and sends whoever it bites home; a king it bites rises as another zombie). The ambush works once a game; each bridge rests 15 rounds after it's used; the super bomb and the zombie come from round 15, never while the dragon is out, and 15 rounds apart."
+          hint="A square that moves every 5 rounds. End a move on it to pick a heaven bridge (+10), a hell bridge (−20), a magic box to hide, a safe square, an ambush, a super bomb or a zombie (it goes backwards with every roll and sends whoever it bites home; a king it bites rises as another zombie). Each bridge and the ambush rest 15 rounds after use. The super bomb and the zombie come from round 15 and rest 20 and 15 rounds; the super bomb never while the dragon is out."
           checked={rules.powerSquares}
           onChange={(v) => setRules({ powerSquares: v })}
         />
@@ -151,7 +151,7 @@ export function SettingsForm({ value, onChange }: Props) {
         />
         <Toggle
           label="Dragon 🐉"
-          hint="After 20 rounds a dragon goes once round the board, moving with every roll, up home columns too. It eats what it stops on; two sixes in a row leave a bomb, three a super bomb, home columns too. What it takes scores for it, as for a player. A king that lands on it gets 40; other pieces get 5. If nobody does, it counts to three and explodes, taking the pieces next to it. Slain (by a king too) or exploded, another comes 15 rounds later, but not while zombies are about."
+          hint="After 20 rounds a dragon goes once round the board, moving with every roll, up home columns too. It eats what it stops on; two sixes in a row leave a bomb, three a super bomb, home columns too. What it takes scores for it, as for a player. A king that lands on it gets 40; other pieces get 5. If nobody does, it counts to three and explodes, taking the pieces next to it. Slain (by a king too) or exploded, another comes 15 rounds later."
           checked={rules.dragon}
           onChange={(v) => setRules({ dragon: v })}
         />
