@@ -91,6 +91,7 @@ import {
   EVENT_EVERY_ROUNDS,
   WORLD_EVENTS,
   ONCE_POWERS,
+  canLaunch,
   MAX_ZOMBIES,
   TRACK_AT,
   ZOMBIE_KILL,
@@ -105,7 +106,7 @@ import {
 // Magic boxes are off unless a test turns them on, so games start straight at the first roll.
 // Power squares are off too, so no move stops on one by chance, and so are kings, so piece 0 scores like
 // any other, and surprise events, the bounty, the dragon and heroes; tests for those turn them on.
-const QUIET: Partial<Rules> = { magicBoxes: false, powerSquares: false, kings: false, events: false, bounty: false, dragon: false, heroes: false };
+const QUIET: Partial<Rules> = { magicBoxes: false, powerSquares: false, kings: false, events: false, bounty: false, dragon: false, heroes: false, launchOn: 'six', difficulty: 'normal' };
 function game(seats: Seat[] = [0, 1, 2, 3], rules: Partial<Rules> = {}): GameState {
   return createGame(seats, { ...DEFAULT_RULES, ...QUIET, ...rules });
 }
@@ -2412,6 +2413,13 @@ describe('unplayable rolls', () => {
   test('an unplayable roll is not held, bots or not', () => {
     const { event } = applyRoll(game([0, 1]), 3);
     assert.equal(eventDuration(event), ROLL_MS);
+  });
+});
+
+describe('defaults', () => {
+  test('a new game launches on a 5 or a 6, with the hard dice', () => {
+    assert.deepEqual([DEFAULT_RULES.launchOn, DEFAULT_RULES.difficulty], ['fiveSix', 'hard']);
+    assert.ok(canLaunch(DEFAULT_RULES, 5) && canLaunch(DEFAULT_RULES, 6) && !canLaunch(DEFAULT_RULES, 4));
   });
 });
 

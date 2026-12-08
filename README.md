@@ -99,7 +99,7 @@ npm run deploy       # builds, then deploys to Cloudflare (needs `wrangler login
 
 ### Rules (defaults are the classic ones)
 
-1. Each player starts with four planes in the hangar. A **6** launches one to the takeoff spot, and a 6 also gives another roll.
+1. Each player starts with four planes in the hangar. A **5 or a 6** launches one to the takeoff spot (by default; a game can make it a 6 only, or any even number), and a 6 also gives another roll.
 2. Planes go clockwise around the 52-square track, whose squares are coloured in rotation.
 3. **Colour jump:** landing on your own colour jumps you 4 squares ahead to the next square of your colour.
 4. **Flight:** landing on your colour's ✈ square flies you 12 squares ahead along the dashed line. A plane sitting on the home-column square the flight crosses (the opponent's third home square) is sent back to its hangar. A bomb sitting there (the dragon's, or one an earthquake dropped) blows the flying plane out of the air instead, halfway, back to its hangar (a vest saves it, and it lands as usual). You get at most one jump and one flight per move, in either order (jump → fly, or fly → jump).
@@ -142,7 +142,7 @@ npm run deploy       # builds, then deploys to Cloudflare (needs `wrangler login
     - A king that lands on it, in a home column too, slays it for 40 points; any other piece for 5. With kings off, every piece counts as a king.
     - If nobody slays it, it explodes when its lap is done, back where it started: it stops there, a 1, 2, 3 is counted on the board, then it goes off, taking the pieces on its square and one square either side (a vest or safe square saves them).
     - Whoever slays it, a king too, or if it explodes, the next one comes 15 rounds later, on a random free square, but not while zombies are about: one big danger at a time (likewise, nobody can summon a zombie or pick a super bomb while the dragon is out). So the zombie dragon below can't come about as things stand.
-16. **Heroes 🦸:** a hero is a fifth piece. Before the game starts (before the magic boxes go down), each player picks four of the 11 heroes, one of each kind, and keeps those for the whole game: attack (archer, bomb engineer), defence (guardian, healer, dragon rider), control (frost mage, wizard, jester, trickster) and points (thief, death). The picker shows them in those four groups; picking another in a group swaps it in. So nobody stacks up one kind of power. Any roll that would launch a piece (a 6, by default) can bring one of them on instead, from the fifth piece 🦸 in the middle of the hangar (it glows; a tap shows the four to pick from), but only one hero is on the board at a time, even while it still waits at the takeoff spot. A hero that leaves the board, knocked out or done, rests before that player can bring it on again, the strongest longest: the archer 24 rounds, the thief 20, death, the wizard and the bomb engineer 16, the frost mage, the dragon rider and the trickster 12, and the guardian, the healer and the jester 8 (each card in the picker says; the bench, two by two in the hangar like the pieces, shows ⏳ and the rounds left); the other three can come on meanwhile. How often people pick each hero, and how those games went, is counted on the admin page, to balance them by. The same goes once every piece is home. It comes on at the player's takeoff spot, like a piece just launched, where nothing can reach it; its first move takes it onto the track. A player with every piece home isn't out of the game: they keep taking turns, and play on with their heroes until the game ends.
+16. **Heroes 🦸:** a hero is a fifth piece. Before the game starts (before the magic boxes go down), each player picks four of the 11 heroes, one of each kind, and keeps those for the whole game: attack (archer, bomb engineer), defence (guardian, healer, dragon rider), control (frost mage, wizard, jester, trickster) and points (thief, death). The picker shows them in those four groups; picking another in a group swaps it in. So nobody stacks up one kind of power. Any roll that would launch a piece (a 5 or a 6, by default) can bring one of them on instead, from the fifth piece 🦸 in the middle of the hangar (it glows; a tap shows the four to pick from), but only one hero is on the board at a time, even while it still waits at the takeoff spot. A hero that leaves the board, knocked out or done, rests before that player can bring it on again, the strongest longest: the archer 24 rounds, the thief 20, death, the wizard and the bomb engineer 16, the frost mage, the dragon rider and the trickster 12, and the guardian, the healer and the jester 8 (each card in the picker says; the bench, two by two in the hangar like the pieces, shows ⏳ and the rounds left); the other three can come on meanwhile. How often people pick each hero, and how those games went, is counted on the admin page, to balance them by. The same goes once every piece is home. It comes on at the player's takeoff spot, like a piece just launched, where nothing can reach it; its first move takes it onto the track. A player with every piece home isn't out of the game: they keep taking turns, and play on with their heroes until the game ends.
     - It goes round the track only, never up a home column, for 52 squares (one lap), then leaves, and can be brought on again. The archer, which goes either way, has a number by it showing the squares it has left. Moving it uses the roll, like moving a piece. It takes no colour jump, flight, bridge or power square, and can't pass another colour's wall.
     - Only the archer knocks out pieces and heroes where it stops (scored as usual), and death kings and heroes; the others just have their power, and can stop where others stand and leave them be. A bomb where a hero stops blows it up. Knocking out a hero pays 8 (the guardian 12).
     - A magic box where a hero stops opens for it, after its power. For most it holds any of the five: a bomb takes the hero off the board (scoring for the box's owner), a vest goes on the hero, ice locks it for its player's next three turns. The thief always finds +20; the bomb engineer +20 or a vest for one of its player's pieces; the guardian always a vest, which its player puts on any piece of theirs (on the hero itself when every piece is home).
@@ -193,15 +193,15 @@ The full rules and scoring are also in the game, in Persian, under **📖 آمو
 | Difficulty | Dice |
 | --- | --- |
 | Normal | Fair. |
-| Hard | A roll that would be a third six, or that would let a piece land on a bomb, is 2.5× as likely as any other face. |
+| Hard (the default) | A roll that would be a third six, or that would let a piece land on a bomb, is 2.5× as likely as any other face. |
 | Easy | Those same rolls are half as likely. |
 
 The weights live in `shared/dice.ts`.
 
 **House rules** (set per game):
 - How to win: most points / first to bring all four home (classic race)
-- Difficulty: easy / normal / hard
-- Launch on a 6 / on a 5 or 6 / on any even number
+- Difficulty: easy / normal / hard (default)
+- Launch on a 6 / on a 5 or 6 (default) / on any even number
 - Extra roll on a 6 (on or off)
 - Three sixes: all pieces go back / the planes moved on the sixes go back / the turn just ends / nothing happens
 - Bombs after a three-sixes penalty (on or off)

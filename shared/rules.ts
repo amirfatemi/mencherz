@@ -95,11 +95,11 @@ export interface Rules {
 }
 
 export const DEFAULT_RULES: Rules = {
-  launchOn: 'six',
+  launchOn: 'fiveSix',
   bonusRollOnSix: true,
   threeSixes: 'hangar',
   bombs: true,
-  difficulty: 'normal',
+  difficulty: 'hard',
   magicBoxes: true,
   finish: 'bounce',
   jumps: true,
