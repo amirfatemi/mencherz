@@ -381,8 +381,7 @@ export interface Zombie {
 export const ZOMBIE_KILL = 2;
 /**
  * Rounds each power rests after it's used, for everyone (each on its own), before it's on offer again; 0: it never
- * rests. The super bomb and the zombie (LATE_POWERS) also wait until round POWER_FROM_ROUNDS, and the super bomb never
- * comes while the dragon is on the board.
+ * rests. The super bomb and the zombie (LATE_POWERS) also wait until round POWER_FROM_ROUNDS.
  */
 export const POWER_REST: Record<PowerChoice, number> = { heaven: 15, hell: 15, box: 0, safe: 0, ambush: 15, superBomb: 20, zombie: 15 };
 export const RESTING_POWERS: readonly PowerChoice[] = POWER_CHOICES.filter((c) => POWER_REST[c] > 0);
@@ -2663,17 +2662,9 @@ export function powerRestLeft(state: GameState, choice: PowerChoice): number {
   return roundsUntil(state, state.powerRest?.[choice] ?? 0);
 }
 
-/**
- * The powers the player on a power square may pick: all but the resting ones, the super bomb only while the dragon
- * is away, and a zombie only while there's room for one.
- */
+/** The powers the player on a power square may pick: all but the resting ones, and a zombie only while there's room for one. */
 export function availablePowers(state: GameState): PowerChoice[] {
-  return POWER_CHOICES.filter((c) => {
-    if (powerRestLeft(state, c) > 0) return false;
-    if (c === 'superBomb') return !state.dragon;
-    if (c === 'zombie') return (state.zombies ?? []).length < MAX_ZOMBIES;
-    return true;
-  });
+  return POWER_CHOICES.filter((c) => powerRestLeft(state, c) === 0 && (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES));
 }
 
 /** Who an ambush may be built over: the other players still playing. */
@@ -2689,7 +2680,6 @@ export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = d
   if (state.phase !== 'power') throw new RuleError('Not time to pick a power');
   if (!POWER_CHOICES.includes(choice)) throw new RuleError('Unknown power');
   if (!availablePowers(state).includes(choice)) {
-    if (choice === 'superBomb' && state.dragon) throw new RuleError('Not while the dragon is on the board');
     const left = powerRestLeft(state, choice);
     if (left) throw new RuleError(`That power is back in ${left} rounds`);
     throw new RuleError('There is no room for another zombie');

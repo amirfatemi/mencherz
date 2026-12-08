@@ -57,7 +57,7 @@ const POWER_BUTTONS: { choice: PowerChoice; label: string; className: string; ti
     choice: 'superBomb',
     label: '💥 Super bomb',
     className: 'btn danger',
-    title: `Whoever lands on it blows up, with every piece within three squares ahead or behind. From round ${POWER_FROM_ROUNDS}, never while the dragon is out, and ${POWER_REST.superBomb} rounds apart.`,
+    title: `Whoever lands on it blows up, with every piece within three squares ahead or behind. From round ${POWER_FROM_ROUNDS}, and ${POWER_REST.superBomb} rounds apart.`,
   },
   {
     choice: 'zombie',
@@ -411,14 +411,12 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
               ) : pickingPower ? (
                 <div className="power-choices">
                   {POWER_BUTTONS.map((b) => {
-                    // Why a power can't be picked now: the dragon about (the super bomb), resting, or no room for a zombie.
+                    // Why a power can't be picked now: resting, or no room for a zombie.
                     const off = availablePowers(game).includes(b.choice)
                       ? null
-                      : b.choice === 'superBomb' && game.dragon
-                        ? { tag: '🐉', title: 'Not while the dragon is on the board' }
-                        : powerRestLeft(game, b.choice)
-                          ? { tag: `⏳ ${powerRestLeft(game, b.choice)} rounds`, title: `Back in ${powerRestLeft(game, b.choice)} rounds` }
-                          : { tag: 'full', title: `No room for another zombie: ${MAX_ZOMBIES} at most` };
+                      : powerRestLeft(game, b.choice)
+                        ? { tag: `⏳ ${powerRestLeft(game, b.choice)} rounds`, title: `Back in ${powerRestLeft(game, b.choice)} rounds` }
+                        : { tag: 'full', title: `No room for another zombie: ${MAX_ZOMBIES} at most` };
                     return (
                       <button
                         key={b.choice}

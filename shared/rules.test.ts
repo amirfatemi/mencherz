@@ -1289,7 +1289,7 @@ describe('resting powers and the super bomb', () => {
     assert.deepEqual(availablePowers(full), ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb']);
   });
 
-  test('a power resting is greyed for everyone, then comes back; the dragon does not stop the bridges, the ambush or the zombie', () => {
+  test('a power resting is greyed for everyone, then comes back; the dragon stops none of them', () => {
     const p = power();
     const picked = applyPower(p, 'ambush', () => 0, 1).state;
     const next = structuredClone(picked);
@@ -1299,8 +1299,8 @@ describe('resting powers and the super bomb', () => {
     next.turnNo = picked.powerRest!.ambush!;
     assert.ok(availablePowers(next).includes('ambush'), 'back after 15 rounds');
     next.dragon = { at: TRACK_AT[40], moved: 0, sixes: 0 };
-    assert.deepEqual(availablePowers(next), ['heaven', 'hell', 'box', 'safe', 'ambush', 'zombie'], 'with the dragon out, all but the super bomb');
-    assert.throws(() => applyPower(next, 'superBomb'), /Not while the dragon/);
+    assert.deepEqual(availablePowers(next), ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb', 'zombie'], 'with the dragon out too');
+    assert.equal(applyPower(next, 'superBomb').state.phase, 'place');
   });
 
   test('the super bomb and the zombie come from round 15; then the super bomb rests 20 rounds after each use, the zombie 15', () => {
@@ -1325,9 +1325,9 @@ describe('resting powers and the super bomb', () => {
     const next = structuredClone(picked);
     Object.assign(next, { phase: 'power', placing: null, turnNo: picked.turnNo + 3 });
     assert.deepEqual([availablePowers(next).includes('superBomb'), availablePowers(next).includes('zombie'), powerRestLeft(next, 'superBomb')], [false, true, 19]);
-    // The zombie can come while the dragon is on the board; the super bomb can't.
+    // Both can come while the dragon is on the board.
     const dragon = land({ turnNo: 1 + POWER_FROM_ROUNDS * 3, dragon: { at: TRACK_AT[40], moved: 0, sixes: 0 } });
-    assert.deepEqual([availablePowers(dragon).includes('superBomb'), availablePowers(dragon).includes('zombie')], [false, true]);
+    assert.deepEqual([availablePowers(dragon).includes('superBomb'), availablePowers(dragon).includes('zombie')], [true, true]);
     assert.equal(applyPower(dragon, 'zombie', () => 0).state.zombies.length, 1);
   });
 
