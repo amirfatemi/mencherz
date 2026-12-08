@@ -127,7 +127,7 @@ export function SettingsForm({ value, onChange }: Props) {
         <Toggle label="A 6 gives another roll" checked={rules.bonusRollOnSix} onChange={(v) => setRules({ bonusRollOnSix: v })} />
         <Toggle
           label="Power square ⚡"
-          hint="A square that moves every 5 rounds. End a move on it to pick a heaven bridge (+10), a hell bridge (−20), a magic box to hide, a safe square, an ambush, a super bomb or a zombie (it goes backwards with every roll and sends whoever it bites home; a king it bites rises as another zombie). The bridges and the ambush work once a game; the super bomb and the zombie come from round 15, never while the dragon is out, and 15 rounds apart."
+          hint="A square that moves every 5 rounds. End a move on it to pick a heaven bridge (+10), a hell bridge (−20), a magic box to hide, a safe square, an ambush, a super bomb or a zombie (it goes backwards with every roll and sends whoever it bites home; a king it bites rises as another zombie). The ambush works once a game; each bridge rests 15 rounds after it's used; the super bomb and the zombie come from round 15, never while the dragon is out, and 15 rounds apart."
           checked={rules.powerSquares}
           onChange={(v) => setRules({ powerSquares: v })}
         />

@@ -97,8 +97,11 @@ interface Room {
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_EVENTS = 60;
-/** The least time a person gets to pick their heroes, whatever the turn limit. */
-const HERO_PICK_MS = 60_000;
+/**
+ * Picking heroes before the game has no clock. Only a player whose connection has been gone this long gets heroes
+ * picked for them, so one who left without leaving can't hold the game up for good.
+ */
+const HERO_AWAY_MS = 3 * 60_000;
 const BOT_THINK_MS = { roll: 650, move: 550, bomb: 1100, box: 700, power: 900, place: 1100, vest: 700, hero: 1200 };
 const rand = (n: number) => randomInt(n);
 const OFFLINE_GRACE_MS = 6000;
@@ -513,9 +516,13 @@ export function createRooms(io: IO, db: Db, auth: Auth, opts: { timeScale: numbe
     if (seat.kind === 'bot') return later(wait + BOT_THINK_MS[g.phase], seat.botLevel ?? 'normal');
     // People make every move themselves, even when only one is possible.
 
+    if (g.phase === 'hero') {
+      if (seatOnline(room, seat)) return;
+      const gone = Math.max(...[seat.userId, seat.controllerId].map((id) => (id === undefined ? -Infinity : (room.away.get(id) ?? -Infinity))));
+      const since = gone > -Infinity ? gone : now;
+      return later(wait + Math.max(0, since + HERO_AWAY_MS - now), 'normal');
+    }
     let limit = room.settings.turnSeconds * 1000;
-    // Picking heroes for the game takes a moment longer than a move.
-    if (limit && g.phase === 'hero') limit = Math.max(limit, HERO_PICK_MS);
     if (!seatOnline(room, seat)) limit = limit ? Math.min(limit, OFFLINE_GRACE_MS) : OFFLINE_GRACE_MS;
     if (!limit) return;
     room.turnDeadline = now + scaled(wait + limit);

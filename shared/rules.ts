@@ -63,8 +63,8 @@ export interface Rules {
    */
   walls: boolean;
   /**
-   * A power square that moves every few rounds. Ending a move on it picks a
-   * heaven bridge, a hell bridge or a magic box to hide.
+   * A power square that moves every few rounds. Ending a move on it picks a power: a bridge, a magic box to hide,
+   * a safe square, an ambush, a super bomb or a zombie.
    */
   powerSquares: boolean;
   /** Each colour's first piece is a king: knocking one out counts KING times. */
@@ -358,7 +358,7 @@ export interface Ambush {
 export type PowerChoice = BridgeKind | 'box' | 'safe' | 'ambush' | 'superBomb' | 'zombie';
 export const POWER_CHOICES: readonly PowerChoice[] = ['heaven', 'hell', 'box', 'safe', 'ambush', 'superBomb', 'zombie'];
 /** Powers that can be picked only once a game: whoever picks one first uses it up for everyone. */
-export const ONCE_POWERS: readonly PowerChoice[] = ['heaven', 'hell', 'ambush'];
+export const ONCE_POWERS: readonly PowerChoice[] = ['ambush'];
 /** What gets put on a square in the 'place' phase. */
 export type Placeable = Exclude<PowerChoice, 'ambush' | 'zombie'>;
 
@@ -382,10 +382,12 @@ export interface Zombie {
 /** Knocking out a zombie, or blowing one up with your bomb. */
 export const ZOMBIE_KILL = 2;
 /**
- * The power square's big powers, the super bomb and the zombie: on offer only from round POWER_FROM_ROUNDS, never
- * while the dragon is on the board, and after each use not again for POWER_REST_ROUNDS rounds.
+ * Powers that rest: after each use, not on offer again for POWER_REST_ROUNDS rounds, for anyone (each on its own).
+ * The big ones (BIG_POWERS), the super bomb and the zombie, also wait until round POWER_FROM_ROUNDS and never come
+ * while the dragon is on the board.
  */
-export const RESTING_POWERS: readonly PowerChoice[] = ['superBomb', 'zombie'];
+export const RESTING_POWERS: readonly PowerChoice[] = ['heaven', 'hell', 'superBomb', 'zombie'];
+export const BIG_POWERS: readonly PowerChoice[] = ['superBomb', 'zombie'];
 export const POWER_FROM_ROUNDS = 15;
 export const POWER_REST_ROUNDS = 15;
 /** The most zombies on the board at once, zombie dragons too: past that a bite sends the piece home but makes none. */
@@ -463,7 +465,7 @@ export const HERO_TEAM = HERO_ROLES.length;
  * strongest longest.
  */
 export const HERO_REST: Record<HeroKind, number> = {
-  archer: 24,
+  archer: 30,
   thief: 20,
   death: 16,
   wizard: 16,
@@ -481,8 +483,8 @@ export const HERO_LIFE = TRACK_LEN;
 export const HERO_KILL = 8;
 export const GUARDIAN_KILL = 12;
 export const GUARD_REACH = 2;
-export const FROST_REACH = 2;
-export const FROST_TURNS = 5;
+export const FROST_REACH = 1;
+export const FROST_TURNS = 3;
 /** Rolls (anyone's) the dragon and zombies within FROST_REACH of where a frost mage stops stand still for. */
 export const FROST_STILL_ROLLS = 4;
 /** What the thief takes, times what a knock-out would pay. */
@@ -649,7 +651,7 @@ export interface GameState {
   dragonAt: number;
   /** The dragon's last explosion, numbered so it's shown once: where, what it took (or a vest saved), and who a rider saved. */
   dragonBlast: { n: number; at: number; hit: BlastVictim[]; saved?: HeroSave[] } | null;
-  /** The turn number from which each of RESTING_POWERS is on offer again (POWER_FROM_ROUNDS, then after each use). */
+  /** The turn number from which each of RESTING_POWERS is on offer again (BIG_POWERS from POWER_FROM_ROUNDS, then after each use). */
   powerRest?: Partial<Record<PowerChoice, number>>;
   /**
    * The turn number the game ends at, set when the second player brings every piece home (ENDGAME_ROUNDS later);
@@ -1045,7 +1047,7 @@ export function createGame(active: Seat[], rules: Rules = DEFAULT_RULES, firstTu
     bounty: null,
     dragon: null,
     dragonAt: 1 + DRAGON_FIRST_ROUNDS * order.length,
-    powerRest: Object.fromEntries(RESTING_POWERS.map((c) => [c, 1 + POWER_FROM_ROUNDS * order.length])),
+    powerRest: Object.fromEntries(BIG_POWERS.map((c) => [c, 1 + POWER_FROM_ROUNDS * order.length])),
     endsAt: null,
     dragonBlast: null,
     zombies: [],
@@ -2668,14 +2670,15 @@ export function powerRestLeft(state: GameState, choice: PowerChoice): number {
 }
 
 /**
- * The powers the player on a power square may pick: all but the once-a-game ones already used, and the super bomb
- * and the zombie only when they're not resting and the dragon is away (a zombie only while there's room for one).
+ * The powers the player on a power square may pick: all but the once-a-game ones already used and the resting ones,
+ * and the super bomb and the zombie only while the dragon is away (a zombie only while there's room for one).
  */
 export function availablePowers(state: GameState): PowerChoice[] {
   return POWER_CHOICES.filter((c) => {
     if (ONCE_POWERS.includes(c) && state.usedPowers?.includes(c)) return false;
-    if (!RESTING_POWERS.includes(c)) return true;
-    return !state.dragon && powerRestLeft(state, c) === 0 && (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES);
+    if (RESTING_POWERS.includes(c) && powerRestLeft(state, c) > 0) return false;
+    if (!BIG_POWERS.includes(c)) return true;
+    return !state.dragon && (c !== 'zombie' || (state.zombies ?? []).length < MAX_ZOMBIES);
   });
 }
 
@@ -2693,7 +2696,7 @@ export function applyPower(state: GameState, choice: PowerChoice, rand: Rand = d
   if (!POWER_CHOICES.includes(choice)) throw new RuleError('Unknown power');
   if (!availablePowers(state).includes(choice)) {
     if (!RESTING_POWERS.includes(choice)) throw new RuleError('That power has already been used this game');
-    if (state.dragon) throw new RuleError('Not while the dragon is on the board');
+    if (BIG_POWERS.includes(choice) && state.dragon) throw new RuleError('Not while the dragon is on the board');
     const left = powerRestLeft(state, choice);
     if (left) throw new RuleError(`That power is back in ${left} rounds`);
     throw new RuleError('There is no room for another zombie');

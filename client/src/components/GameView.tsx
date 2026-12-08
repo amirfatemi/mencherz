@@ -4,6 +4,7 @@ import { COLOR_HEX, type Seat } from '../../../shared/board.ts';
 import { peopleIn, type PublicUser, type SeatView } from '../../../shared/protocol.ts';
 import { RANKED_MIN_PEOPLE } from '../../../shared/scoring.ts';
 import {
+  BIG_POWERS,
   CHARM,
   HERO,
   HERO_BACK,
@@ -42,8 +43,8 @@ import { MEDALS, Scoreboard } from './Scoreboard.tsx';
 type Stream = ReturnType<typeof useRoomStream>;
 
 const POWER_BUTTONS: { choice: PowerChoice; label: string; className: string; title: string }[] = [
-  { choice: 'heaven', label: '🌈 Heaven bridge · +10', className: 'btn primary', title: 'Whoever lands on its start, you too, jumps 10 squares ahead. Once a game.' },
-  { choice: 'hell', label: '🔥 Hell bridge · −20', className: 'btn danger', title: 'Whoever lands on its start, you too, falls 20 squares back. Once a game.' },
+  { choice: 'heaven', label: '🌈 Heaven bridge · +10', className: 'btn primary', title: 'Whoever lands on its start, you too, jumps 10 squares ahead. Then it rests 15 rounds.' },
+  { choice: 'hell', label: '🔥 Hell bridge · −20', className: 'btn danger', title: 'Whoever lands on its start, you too, falls 20 squares back. Then it rests 15 rounds.' },
   { choice: 'box', label: '🎁 Magic box', className: 'btn ghost', title: 'Hide a magic box on any empty square. Whoever lands on it first opens it — you too.' },
   { choice: 'safe', label: '🛡 Safe square', className: 'btn ghost', title: "For two rounds, your pieces on that square can't be knocked out." },
   {
@@ -414,8 +415,8 @@ export function GameView({ stream, user }: { stream: Stream; user: PublicUser })
                     const off = availablePowers(game).includes(b.choice)
                       ? null
                       : !RESTING_POWERS.includes(b.choice)
-                        ? { tag: 'used', title: 'Already used this game: each bridge and the ambush can be picked only once' }
-                        : game.dragon
+                        ? { tag: 'used', title: 'Already used this game: the ambush can be picked only once' }
+                        : BIG_POWERS.includes(b.choice) && game.dragon
                           ? { tag: '🐉', title: 'Not while the dragon is on the board' }
                           : powerRestLeft(game, b.choice)
                             ? { tag: `⏳ ${powerRestLeft(game, b.choice)} rounds`, title: `Back in ${powerRestLeft(game, b.choice)} rounds` }

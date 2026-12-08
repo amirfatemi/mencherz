@@ -62,6 +62,7 @@ import {
   charmMove,
   legalPieces,
   CHARM_ROUNDS,
+  FROST_REACH,
   FROST_TURNS,
   HERO,
   HERO_BACK,
@@ -87,6 +88,7 @@ import {
   THIEF_TIMES,
   type BombEvent,
   type HeroKind,
+  type PowerChoice,
   EVENT_BOOST,
   EVENT_EVERY_ROUNDS,
   WORLD_EVENTS,
@@ -1275,20 +1277,33 @@ describe('once-a-game powers and the super bomb', () => {
     return applyMove(g, 0, () => 0).state;
   }
 
-  test('bridges and the ambush can be picked once a game; boxes, safe squares, super bombs and zombies any time', () => {
-    const g = applyPower(power(), 'heaven').state;
-    assert.deepEqual(g.usedPowers, ['heaven']);
+  test('the ambush can be picked once a game; boxes and safe squares any time', () => {
+    assert.deepEqual(ONCE_POWERS, ['ambush']);
+    const g = applyPower(power(), 'ambush', () => 0, 1).state;
+    assert.deepEqual(g.usedPowers, ['ambush']);
     const later = power();
-    later.usedPowers = ['heaven', 'ambush'];
-    assert.deepEqual(availablePowers(later), ['hell', 'box', 'safe', 'superBomb', 'zombie']);
-    assert.throws(() => applyPower(later, 'heaven'), /already been used/);
-    later.usedPowers = [...ONCE_POWERS];
-    assert.deepEqual(availablePowers(later), ['box', 'safe', 'superBomb', 'zombie']);
-    assert.deepEqual(applyPower(later, 'box').state.usedPowers, ONCE_POWERS, 'a box never runs out');
-    assert.deepEqual(applyPower(later, 'superBomb').state.usedPowers, ONCE_POWERS, 'nor does the super bomb');
+    later.usedPowers = ['ambush'];
+    assert.deepEqual(availablePowers(later), ['heaven', 'hell', 'box', 'safe', 'superBomb', 'zombie']);
+    assert.throws(() => applyPower(later, 'ambush', () => 0, 1), /already been used/);
+    assert.deepEqual(applyPower(later, 'box').state.usedPowers, ['ambush'], 'a box never runs out');
+    assert.deepEqual(applyPower(later, 'superBomb').state.usedPowers, ['ambush'], 'nor does the super bomb');
     // A zombie only while there's room for one more.
     later.zombies = Array.from({ length: MAX_ZOMBIES }, (_, i) => ({ at: TRACK_AT[i] }));
-    assert.deepEqual(availablePowers(later), ['box', 'safe', 'superBomb']);
+    assert.deepEqual(availablePowers(later), ['heaven', 'hell', 'box', 'safe', 'superBomb']);
+  });
+
+  test('each bridge rests 15 rounds after it is used, for everyone, then comes back; the dragon does not stop them', () => {
+    const p = power();
+    const picked = applyPower(p, 'heaven').state;
+    assert.deepEqual([picked.usedPowers ?? [], picked.powerRest?.heaven], [[], p.turnNo + POWER_REST_ROUNDS * 3]);
+    const next = structuredClone(picked);
+    Object.assign(next, { phase: 'power', placing: null, turnNo: picked.turnNo + 3 });
+    assert.deepEqual([availablePowers(next).includes('heaven'), availablePowers(next).includes('hell'), powerRestLeft(next, 'heaven')], [false, true, POWER_REST_ROUNDS - 1]);
+    assert.throws(() => applyPower(next, 'heaven'), /back in 14 rounds/);
+    next.turnNo = picked.powerRest!.heaven!;
+    assert.ok(availablePowers(next).includes('heaven'), 'back after 15 rounds');
+    next.dragon = { at: TRACK_AT[40], moved: 0, sixes: 0 };
+    assert.deepEqual(['heaven', 'hell'].map((c) => availablePowers(next).includes(c as PowerChoice)), [true, true], 'with the dragon out too');
   });
 
   test('the super bomb and the zombie come from round 15, never while the dragon is out, and rest 15 rounds after each use', () => {
@@ -1933,7 +1948,7 @@ describe('heroes', () => {
     // A round short it still rests; after all of them it can come.
     assert.deepEqual(
       [HERO_REST.archer, HERO_REST.thief, HERO_REST.death, HERO_REST.wizard, HERO_REST.engineer, HERO_REST.frost, HERO_REST.rider, HERO_REST.trickster, HERO_REST.guardian, HERO_REST.healer, HERO_REST.jester],
-      [24, 20, 16, 16, 16, 12, 12, 12, 8, 8, 8],
+      [30, 20, 16, 16, 16, 12, 12, 12, 8, 8, 8],
     );
     g.turnNo = end.turnNo + (HERO_REST.frost - 1) * 2;
     assert.deepEqual([heroRestLeft(g, 0, 'frost'), rollFor(g, 6).movable], [1, [0, 1, 2, 3, LAUNCH + 1, LAUNCH + 2]]);
@@ -2083,32 +2098,33 @@ describe('heroes', () => {
     assert.deepEqual([bit.event.zombies?.bitten, bit.event.zombies?.saved, bit.state.pieces[0][0], bit.state.heroes[0]], [[{ seat: 0, piece: HERO, from: 10, by: 0 }], [{ seat: 0, piece: 0, square: 22, by: 'rider' }], 21, null]);
   });
 
-  test('the frost freezes the dragon and zombies within two squares where it stops, for the next few rolls', () => {
+  test('the frost freezes the dragon and zombies on its square or one either side where it stops, for the next few rolls', () => {
     const g = withHero('frost', 30, { dragon: true });
-    g.dragon = { at: cell(35), moved: 0, sixes: 0 };
-    g.zombies = [{ at: TRACK_AT[31] }, { at: TRACK_AT[40] }];
+    g.dragon = { at: cell(34), moved: 0, sixes: 0 };
+    g.zombies = [{ at: TRACK_AT[32] }, { at: TRACK_AT[35] }];
     const r = applyMove(rollFor(g, 3), HERO);
     assert.deepEqual(r.event.hero?.stilled, { zombies: [0], dragon: true });
     assert.deepEqual([r.state.dragon?.frozen, r.state.zombies.map((z) => z.frozen)], [FROST_STILL_ROLLS, [FROST_STILL_ROLLS, undefined]]);
     // They stand still, and bite and eat nobody, for FROST_STILL_ROLLS rolls, anyone's.
     let s = r.state;
-    at(s, 1, [blueAt(27)]);
+    at(s, 1, [blueAt(28)]);
     for (let k = 1; k <= FROST_STILL_ROLLS; k++) {
       Object.assign(s, { phase: 'roll' });
       const roll = applyRoll(s, 4);
       assert.deepEqual([roll.event.dragon, roll.event.zombies?.moves[0].frozen, roll.event.zombies?.bitten], [undefined, true, []], `roll ${k}`);
       s = roll.state;
     }
-    assert.deepEqual([s.dragon?.frozen, s.zombies[0].frozen, s.dragon?.at, s.zombies[0].at], [0, 0, cell(35), TRACK_AT[31]]);
+    assert.deepEqual([s.dragon?.frozen, s.zombies[0].frozen, s.dragon?.at, s.zombies[0].at], [0, 0, cell(34), TRACK_AT[32]]);
     Object.assign(s, { phase: 'roll' });
     const free = applyRoll(s, 4);
     assert.deepEqual([free.event.zombies?.moves[0].steps, free.event.dragon?.steps, free.event.zombies?.bitten.map((b) => b.seat)], [4, 4, [1]], 'then they go on');
     assert.equal(FROST_STILL_ROLLS, 4);
   });
 
-  test('the frost freezes other colours within two squares of where it stops, for five of their turns', () => {
+  test('the frost freezes other colours on its square or one either side of where it stops, for three of their turns', () => {
+    assert.deepEqual([FROST_REACH, FROST_TURNS], [1, 3]);
     const g = withHero('frost', 30);
-    at(g, 1, [blueAt(35), blueAt(36), blueAt(31)]);
+    at(g, 1, [blueAt(34), blueAt(35), blueAt(32)]);
     const r = applyMove(rollFor(g, 3), HERO);
     assert.deepEqual(r.event.hero?.froze, [
       { seat: 1, piece: 0 },
@@ -2117,7 +2133,7 @@ describe('heroes', () => {
     assert.deepEqual(r.state.frozen[1].slice(0, 3), [FROST_TURNS, 0, FROST_TURNS]);
     const blue = applyRoll(r.state, 1).state;
     assert.deepEqual(blue.movable, [1]);
-    assert.deepEqual(applyMove(blue, 1).state.frozen[1], [FROST_TURNS - 1, 0, FROST_TURNS - 1, 0], 'one turn of five gone');
+    assert.deepEqual(applyMove(blue, 1).state.frozen[1], [FROST_TURNS - 1, 0, FROST_TURNS - 1, 0], 'one turn of three gone');
   });
 
   test('the thief robs each piece there of 1.5 times what knocking it out would pay, with its vest and the bounty; a magic box always gives it points', () => {

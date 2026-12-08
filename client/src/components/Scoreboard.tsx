@@ -55,6 +55,9 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
   const dragonAt = dragon ? rows.findIndex((s) => game.stats[s].points < dragon.points) : -1;
   const dragonPlace = dragonAt === -1 ? rows.length + 1 : dragonAt + 1;
   const placeOf = (i: number) => (over && game.standings.length ? MEDALS[i] : i + 1 + (dragon && dragonAt !== -1 && i >= dragonAt ? 1 : 0));
+  // While it's away: the rounds until it comes. It waits for the zombies to be gone too.
+  const zombiesOut = (game.zombies ?? []).length > 0;
+  const dragonDue = dragon && !game.dragon && !over && game.phase !== 'over' ? roundsUntil(game, game.dragonAt ?? 0) : null;
   const dragonRow = dragon && (
     <tr key="dragon" className="dragon-row" style={{ '--seat': '#e65100' } as CSSProperties}>
       <td className="place">{over && game.standings.length ? ordinal(dragonPlace) : dragonPlace}</td>
@@ -63,6 +66,19 @@ export function Scoreboard({ game, seats, events, mySeat, over, userId, spectato
         <span className="who-name" title="The dragon plays too: what it eats or blows up, and what its bombs take, scores for it">
           🐉 {DRAGON_NAME}
         </span>
+        {dragonDue !== null && (
+          <span
+            className="dragon-due"
+            title={
+              zombiesOut
+                ? 'Off the board: it comes in this many rounds, once the zombies are gone (one big danger at a time)'
+                : 'Off the board: it comes in this many rounds'
+            }
+          >
+            ⏳ {dragonDue > 0 ? `${dragonDue} ${dragonDue === 1 ? 'round' : 'rounds'}` : 'any moment'}
+            {zombiesOut ? ' · after 🧟' : ''}
+          </span>
+        )}
       </td>
       <td>—</td>
       <td title="Pieces and heroes it took">{dragon.captures}</td>

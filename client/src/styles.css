@@ -3757,3 +3757,12 @@ svg.board {
 .seat-card .avatar:not([style]) {
   background: #78909c;
 }
+
+/* The dragon's row, while it's away: the rounds until it comes, under its name. */
+.scoreboard .dragon-due {
+  display: block;
+  margin-left: 18px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #bf360c;
+}

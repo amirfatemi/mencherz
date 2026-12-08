@@ -598,6 +598,63 @@ describe('connections', () => {
   });
 });
 
+describe('picking heroes', () => {
+  test('has no clock: nobody is picked for while they take their time, or while their connection is briefly gone', async () => {
+    const amyCookie = await signUp('heroamy');
+    const benCookie = await signUp('heroben');
+    const amy = await socketFor(amyCookie);
+    let ben = await socketFor(benCookie);
+    const { code } = await call<{ code: string }>(amy, 'room:create', {
+      settings: { name: 'Slow pickers', isPublic: false, turnSeconds: 1 },
+      seats: [{ kind: 'host' }, { kind: 'open' }, { kind: 'closed' }, { kind: 'closed' }],
+    });
+    await call(amy, 'room:join', { code });
+    await call(ben, 'room:join', { code });
+    await call(amy, 'room:start', { code });
+    // Ben's phone locks while the first player picks.
+    ben.disconnect();
+    const team = ['archer', 'guardian', 'frost', 'thief'];
+    for (let k = 0; k < 2; k++) {
+      // Well past the turn clock and the grace an absent player gets for a move.
+      await new Promise((r) => setTimeout(r, 300));
+      const v = await call<RoomView>(amy, 'room:join', { code });
+      const who = v.seats[v.game!.turn].name;
+      assert.deepEqual([v.game!.phase, v.turnDeadline, v.game!.heroTeams[v.game!.turn]], ['hero', null, []], `${who} still picks, with no clock`);
+      if (who === 'heroben') {
+        ben = await socketFor(benCookie);
+        await call(ben, 'room:join', { code });
+      }
+      await call(who === 'heroben' ? ben : amy, 'game:hero', { code, kinds: team });
+    }
+    const after = await call<RoomView>(amy, 'room:join', { code });
+    assert.notEqual(after.game!.phase, 'hero');
+    assert.deepEqual(after.game!.active.map((x) => after.game!.heroTeams[x]), [team, team], 'each picked their own');
+    amy.disconnect();
+    ben.disconnect();
+  });
+
+  test("one whose connection has been gone for minutes gets heroes picked for them, so the game can start", async () => {
+    const amy = await socketFor(await signUp('heroamy2'));
+    const ben = await socketFor(await signUp('heroben2'));
+    const { code } = await call<{ code: string }>(amy, 'room:create', {
+      settings: { name: 'Gone picker', isPublic: false, turnSeconds: 0 },
+      seats: [{ kind: 'host' }, { kind: 'open' }, { kind: 'closed' }, { kind: 'closed' }],
+    });
+    await call(amy, 'room:join', { code });
+    await call(ben, 'room:join', { code });
+    await call(amy, 'room:start', { code });
+    ben.disconnect();
+    const first = await call<RoomView>(amy, 'room:join', { code });
+    if (first.seats[first.game!.turn].name === 'heroamy2') await call(amy, 'game:hero', { code, kinds: ['archer', 'guardian', 'frost', 'thief'] });
+    // Three minutes, at the tests' time scale.
+    await new Promise((r) => setTimeout(r, 2500));
+    const v = await call<RoomView>(amy, 'room:join', { code });
+    const benSeat = v.seats.findIndex((s) => s.name === 'heroben2');
+    assert.equal(v.game!.heroTeams[benSeat].length, 4, 'picked for them');
+    amy.disconnect();
+  });
+});
+
 describe('colours', () => {
   test('who plays which colour is drawn when the game starts, the colours left empty too', async () => {
     const host = await socketFor(await signUp('shuffler'));
